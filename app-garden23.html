@@ -2,73 +2,99 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<title>Little Valley – il lupo e il gregge</title>
+<title>Little Valley – Il lupo goloso ed il gregge</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
+:root{
+--border-radius: 8px;
+--distance: 4px;
+}
 html,body{margin:0;height:100%;overflow:hidden;background:#d2ebf8;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{display:block;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
 #vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 58%,rgba(24,48,84,.26) 100%)}
-#title{position:fixed;left:24px;top:calc(18px + env(safe-area-inset-top));color:#fff;pointer-events:none;text-shadow:0 2px 14px rgba(20,50,90,.45)}
+#title{position:fixed;left:var(--distance);top:var(--distance);color:#fff;pointer-events:none;text-shadow:0 2px 14px rgba(20,50,90,.45)}
 #title h1{margin:0;font-size:clamp(18px,2.6vw,28px);font-weight:600;letter-spacing:.02em}
 #title p{margin:4px 0 0;font-size:clamp(11px,1.3vw,14px);opacity:.85}
-#coat{
-  position:fixed;
-  left:24px;
-  bottom:calc(22px + env(safe-area-inset-bottom));
-  color:#fff;
-  font-size:12px;
-  opacity:.9;
-  pointer-events:auto;
-  cursor:pointer;
-  text-shadow:0 1px 8px rgba(20,50,90,.5);
+#coat {
+	position: fixed;
+    left: var(--distance);
+    bottom: var(--distance);
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    flex-direction: column;
+    border-radius: var(--border-radius);
+    background: rgba(255, 255, 255, .2);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+	color: #fff;
+    font-size: 12px;
+    padding: 6px 10px;
+    cursor: pointer;
+    text-shadow: 0 1px 6px rgba(20, 50, 90, .5);
+    white-space: nowrap;
 }
-#tod{position:fixed;right:18px;bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:4px;padding:4px;border-radius:99px;background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#tod button{border:0;background:transparent;color:#fff;font:inherit;font-size:12px;padding:6px 11px;border-radius:99px;cursor:pointer;text-shadow:0 1px 6px rgba(20,50,90,.5)}
+#tod{
+width:95px;
+position:fixed;right:var(--distance);bottom:var(--distance);display:flex;gap:4px;padding:4px;flex-direction:column;border-radius:var(--border-radius);background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#tod button{
+display: flex;justify-content: space-between;
+border:0;background:transparent;color:#fff;font:inherit;font-size:12px;padding:6px 11px;border-radius:var(--border-radius);cursor:pointer;text-shadow:0 1px 6px rgba(20,50,90,.5)}
 #tod button.on{background:rgba(255,255,255,.32)}
-#hint{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:9px 16px;border-radius:99px;background:rgba(255,255,255,.22);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:13px;text-align:center;transition:opacity 1s;pointer-events:none;max-width:92vw;box-sizing:border-box}
+
+#hint{position:fixed;left:50%;bottom:var(--distance);transform:translateX(-50%);padding:9px 16px;margin:16px;border-radius:var(--border-radius);background:rgba(255,255,255,.22);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-size:13px;text-align:center;transition:opacity 1s;pointer-events:none;max-width:92vw;box-sizing:border-box}
 #loader{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#d2ebf8;color:#2b6aa8;font-size:15px;letter-spacing:.08em;transition:opacity .9s;z-index:5}
 /* ---- gioco: HUD, joystick, vittoria ---- */
 .glass{-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);background:rgba(255,255,255,.22)}
-#hud{position:fixed;right:calc(18px + env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top));display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none;color:#fff;text-shadow:0 1px 8px rgba(20,50,90,.55)}
-#hud .row{display:flex;align-items:center;gap:10px;padding:7px 14px;border-radius:99px;font-size:13px;font-variant-numeric:tabular-nums}
+#hud{position:fixed;right:var(--distance);top:var(--distance);display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none;color:#fff;text-shadow:0 1px 8px rgba(20,50,90,.55)}
+#hud .row{display:flex;align-items:center;gap:10px;padding:7px 14px;border-radius:var(--border-radius);font-size:13px;font-variant-numeric:tabular-nums}
 #hud b{font-weight:650;font-size:15px}
 #hud #fps{opacity:.95;min-width:96px;text-align:right}
 #joy,.act{display:none;touch-action:none;-webkit-user-select:none;user-select:none}
-#joy{position:fixed;left:calc(22px + env(safe-area-inset-left));bottom:calc(26px + env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%}
+#joy{position:fixed;left:22px;bottom:26px;width:124px;height:124px;border-radius:50%}
 #joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.42)}
 .act{position:fixed;border-radius:50%;color:#fff;font-size:13px;font-weight:600;align-items:center;justify-content:center;text-shadow:0 1px 6px rgba(20,50,90,.5)}
 .act.on{background:rgba(255,255,255,.5)}
-#bBite{right:calc(22px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom));width:80px;height:80px}
-#bHowl{right:calc(116px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom));width:64px;height:64px}
+#bBite{right:92px;bottom:10px;width:76px;height:76px}
+#bHowl{right:122px;bottom:84px;width:64px;height:64px}
 body.touch #joy{display:block}
 body.touch .act{display:flex}
 body.nw #bBite{display:none}
-body.touch #hint{bottom:calc(168px + env(safe-area-inset-bottom))}
-body.touch #coat{left:auto;right:calc(18px + env(safe-area-inset-right));bottom:auto;top:calc(146px + env(safe-area-inset-top));text-align:right}
-#camSel{position:fixed;right:calc(18px + env(safe-area-inset-right));top:calc(100px + env(safe-area-inset-top));display:flex;gap:3px;padding:4px;border-radius:99px;z-index:3;background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#camSel button{border:0;background:transparent;color:#fff;font:inherit;font-size:12px;padding:6px 10px;border-radius:99px;cursor:pointer;text-shadow:0 1px 6px rgba(20,50,90,.5);white-space:nowrap}
+body.touch #hint{bottom:168px}
+#camSel{
+width:95px;
+position:fixed;right:var(--distance);top:90px;display:flex;gap:3px;padding:4px;border-radius:var(--border-radius);flex-direction:column;z-index:3;background:rgba(255,255,255,.2);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#camSel button{
+display: flex;justify-content: space-between;
+border:0;background:transparent;color:#fff;font:inherit;font-size:12px;padding:6px 10px;border-radius:var(--border-radius);cursor:pointer;text-shadow:0 1px 6px rgba(20,50,90,.5);white-space:nowrap}
 #camSel button.on{background:rgba(255,255,255,.34)}
 #camSel button.off{opacity:.4}
 @media(max-width:560px){#camSel button span{display:none}#camSel button{font-size:15px;padding:5px 9px}}
 body.touch #title p{display:none}
 #win{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:4;background:rgba(20,40,70,.3)}
 #win.show{display:flex}
-#win .card{padding:28px 34px;border-radius:22px;text-align:center;color:#fff;max-width:86vw;box-sizing:border-box;text-shadow:0 1px 8px rgba(20,50,90,.55);background:rgba(255,255,255,.26)}
+#win .card{padding:28px 34px;border-radius:var(--border-radius);text-align:center;color:#fff;max-width:86vw;box-sizing:border-box;text-shadow:0 1px 8px rgba(20,50,90,.55);background:rgba(255,255,255,.26)}
 #win h2{margin:0 0 8px;font-size:clamp(20px,3vw,28px);font-weight:600}
 #win p{margin:0;font-size:15px}
-#win button{margin-top:18px;border:0;border-radius:99px;padding:10px 24px;font:inherit;font-size:15px;color:#fff;background:rgba(255,255,255,.36);cursor:pointer;text-shadow:inherit}
+#win button{margin-top:18px;border:0;border-radius:var(--border-radius);padding:10px 24px;font:inherit;font-size:15px;color:#fff;background:rgba(255,255,255,.36);cursor:pointer;text-shadow:inherit}
 #win button:hover{background:rgba(255,255,255,.5)}
 #hint{width:max-content;max-width:min(92vw,560px);text-align:center;box-sizing:border-box}
 
 </style>
 </head>
 <body>
-<div id="loader">Sto disegnando la valle…</div>
+<div id="loader">Sto disegnando la valle...</div>
 <div id="vignette"></div>
-<div id="title"><h1>Little Valley</h1><p>Il lupo e il gregge · valle infinita</p></div>
+<div id="title"><h1>Little Valley</h1><p>Il lupo goloso ed il gregge</p></div>
 <div id="coat"></div>
-<div id="tod"><button data-k="4">Alba</button><button data-k="0">Giorno</button><button data-k="2">Tramonto</button><button data-k="3">Notte</button><button data-k="auto" class="on">Auto</button></div>
+<div id="tod">
+	<button data-k="4">🌅<span>Alba</span></button>
+	<button data-k="0">☀️<span>Giorno</span></button>
+	<button data-k="2">🌄<span>Tramonto</span></button>
+	<button data-k="3">🌙<span>Notte</span></button>
+	<button data-k="auto" class="on">💫<span>Auto</span></button>
+</div>
 <div id="camSel"><button data-c="wolf" class="on" title="Chase lupo">🐺<span> Lupo</span></button><button data-c="horse" title="Chase cavallo">🐴<span> Cavallo</span></button><button data-c="deer" title="Chase cervo">🦌<span> Cervo</span></button><button data-c="dog" title="Chase cane">🐕<span> Cane</span></button></div>
 <div id="hud">
   <div class="row glass">Pecore mangiate <b><span id="cnt">0</span> / <span id="tot">0</span></b></div>
@@ -127,18 +153,37 @@ if(!window.THREE){loader.textContent='three-r151.min.js non trovato accanto a qu
 const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
 const MOB = matchMedia("(pointer:coarse)").matches || innerWidth < 700;
 const isMobile=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||(isTouch&&Math.min(screen.width,screen.height)<820);
+
+//S			Segmenti del terreno per lato di chunk. 64 = una cella ogni 1 m, 32 = una ogni 2 m (meno dettaglio nei rilievi).
+//W			Come S ma per la mesh dell'acqua.
+//gDens		Lame d'erba per mq in ogni chunk (CSq·gDens): 21 → ~86.000 lame per chunk, 4 → ~16.000. È il parametro più pesante per gli FPS.
+//fA, fB	Distanze (m) tra cui l'erba si restringe e sparisce (uFadeA/B nello shader): inizia a rimpicciolire a fA e a fB è sparita.
+//fl		Fiori per mq, come gDens ma per i fiori.
+//RT		Raggio (m) in cui esistono terreno e acqua, cioè fin dove arriva la vista.
+//RP		Raggio dei "props": alberi, rocce, cespugli.
+//RG		Raggio in cui si generano erba e fiori. È più grande di fB perché i chunk (64 m) vanno costruiti prima che entrino nel campo visivo.
+//dpr		Tetto al pixel ratio del display: min(devicePixelRatio, dpr). Scendere a 1.5 o 1 aumenta gli FPS ma sgrana l'immagine.
+//clouds	Numero di nuvole (billboard).
+//pollen	Numero di particelle sospese: polline di giorno, lucciole di notte.
+//flocks	Numero di greggi.
+//sheepPer	Pecore per gregge: il totale è flocks × sheepPer (desktop 100, mobile 50).
+//sheepDetail	Suddivisione delle sfere che formano la lana (buildSheepGeo): più alto = più poligoni e lana più rotonda, ma più costo.
+
+
+
 const Q = MOB || isMobile
-  ?{S:32, W:32, gDens:3.5, fA:50, fB:78, fl:0.05, RT:260, RP:130, RG:123, dpr:1.75, clouds:16, pollen:250, flocks:3, sheepPer:50, sheepDetail:2}
-  :{S:64, W:64, gDens:7,   fA:72, fB:108,fl:0.09, RT:330, RP:192, RG:153, dpr:2,    clouds:32, pollen:600, flocks:3, sheepPer:50, sheepDetail:3};
+  ?{S:32, W:32, gDens:4,  fA:32, fB:64, fl:0.05, RT:200, RP:128, RG:128, dpr:1.5,  clouds:8,  pollen:100, flocks:2, sheepPer:25, sheepDetail:2}
+  :{S:64, W:64, gDens:18, fA:64, fB:90, fl:0.10, RT:300, RP:180, RG:180, dpr:2,    clouds:32, pollen:600, flocks:4, sheepPer:25, sheepDetail:4};
 const CS=64;// CS = lato di un chunk (m)
 const S=Q.S;// S = segmenti terreno
 const W=Q.W;// W = segmenti acqua
 
 const SHEEP_SCALE_FIX = 1.50;
 const HORSE_SCALE_FIX = 1.50;
-const WOLF_SCALE_FIX = 1.40;
-const DEER_SCALE_FIX = 1.50;
+const WOLF_SCALE_FIX = 1.50;
+const DEER_SCALE_FIX = 1.70;
 const DOG_SCALE_FIX = 1.10;
+const FOG_FIX=1.5;//1=normale, 4=pianura padana
 /* =====================================================================
    1. UTIL, RNG, NOISE
    ===================================================================== */
@@ -478,7 +523,8 @@ void main(){
   gl_FragColor=vec4(col,alpha);
   #include <encodings_fragment>
   ${FOGF}
-}`,{uHorizon:{value:C.horizon},uSkyMid:{value:C.mid},uShallow:{value:L(0x86e0cf)},uDeep:{value:L(0x1f86b8)},
+}`,{uHorizon:{value:C.horizon},uSkyMid:{value:C.mid},
+uShallow:{value:L(0x88eecc)},uDeep:{value:L(0x2288bb)},//colore acqua riva+profonda
 uFA:{value:Array.from({length:6},()=>new THREE.Vector4())},uFR:{value:new Array(6).fill(0)}},
 {transparent:true,depthWrite:false,side:THREE.DoubleSide});
 
@@ -552,8 +598,9 @@ void main(){
 }`,`
 uniform float uTime,uNight;varying float vA,vS;
 void main(){float d=length(gl_PointCoord-0.5);float a=1.0-smoothstep(0.0,0.5,d);
-  vec3 c=mix(vec3(1.0,0.95,0.75),vec3(0.7,1.0,0.3),uNight);
-  float bl=mix(1.0,0.45+0.55*sin(uTime*3.0+vS*40.0),uNight);      // di notte: lucciole che lampeggiano
+  //vec3 c=mix(vec3(1.0,0.95,0.75),vec3(0.7,1.0,0.3),uNight);		//colore polline giorno+notte
+  vec3 c=mix(vec3(1.0,0.95,0.75),vec3(1.0,0.8,0.0),uNight);		//colore polline piu giallo ambra invece che verde
+  float bl=mix(1.0,0.45+0.55*sin(uTime*3.0+vS*40.0),uNight);    // di notte: lucciole che lampeggiano
   gl_FragColor=vec4(c,a*a*0.7*vA*(1.0+uNight*1.8)*bl);
   #include <encodings_fragment>
 }`,{}, {transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
@@ -643,9 +690,13 @@ function instGeo(base,count,attrs){
   for(const k in attrs)g.setAttribute(k,new THREE.InstancedBufferAttribute(attrs[k][0],attrs[k][1]));
   g.instanceCount=count;return g;
 }
+//erba
 function bladeGeo(){
   const g=new THREE.BufferGeometry();
+  //erba a spada
   g.setAttribute('position',new THREE.Float32BufferAttribute([-0.5,0,0, 0.5,0,0, -0.4,0.34,0, 0.4,0.34,0, -0.24,0.68,0, 0.24,0.68,0, 0,1,0],3));
+  //erba stretta alla base e larga sopra (troppo fina)
+  //g.setAttribute('position',new THREE.Float32BufferAttribute([-0.3,0,0, 0.3,0,0,  -0.32,0.34,0, 0.32,0.34,0,  -0.16,0.68,0, 0.16,0.68,0,  0,1,0],3));
   g.setIndex([0,1,2, 1,3,2, 2,3,4, 3,5,4, 4,5,6]);return g;
 }
 function flowerGeo(){
@@ -1031,9 +1082,18 @@ const WALK_A=0.24;
     const u=(s+rg())/NM,f=u*(crest.length-1),a=Math.min(Math.floor(f),crest.length-2),t=f-a,len=rr2(30,46)*(0.8+0.3*Math.sin(u*3.1));
     addStrand(crest[a],crest[a+1],t,[rr2(-4,0.5),rr2(0.5,2.5),0],7,len,[-0.8+rr2(-0.1,0.1),0.5,rr2(-0.1,0.25)],0.26,[-0.45,0.5,-0.75],0.1,-0.02,0.042,0);
   }
-  if(tailA>=0&&tailB>=0)for(let s=0;s<NTL;s++){                       // CODA: portata alta (stile arabo), poi cade ad arco
-    const len=rr2(72,104),lat=rr2(-0.05,0.05);
-    addStrand(tailA,tailB,rg(),[rr2(-5,5),rr2(-3,4),rr2(-3,1)],9,len,[rr2(-0.25,0.25),0.75,-0.7],0.18,[rr2(-0.2,0.2),0.55,-0.95],0.04,lat,0.04,1);
+  if(tailA>=0&&tailB>=0)for(let s=0;s<NTL;s++){                      // CODA: portata alta (stile arabo), poi cade ad arco
+  const len=rr2(72,104),lat=rr2(-0.02,0.02);                         // lat: era ±0.05 (apriva a ventaglio)
+  addStrand(tailA,tailB,0.3+0.7*rg(),                              // radice spostata verso tailB (punto alto, più avanti)
+    [rr2(-2.5,2.5),rr2(-3,-4),rr2(2,7)],  							 // x: ±5 -> ±2.5; z: (-3..1) -> (2..7) = radice ~6 unità (~14 cm) più avanti
+    9,len,[rr2(-0.1,0.1),0.75,-0.45],0.18,                           // direzione iniziale: meno aperta (x) e meno all'indietro (z)
+    [rr2(-0.08,0.08),0.55,-0.8],0.04,lat,0.032,1);                   // wid: 0.04 -> 0.032
+  /*
+  addStrand(tailA,tailB,0.3+0.7*rg(),
+	[rr2(-2.5,2.5),rr2(-7.2,-0.2),rr2(2,7)],        // y: era (-3..4), ora 4.2 unità (~10 cm) più in basso
+	9,len,[rr2(-0.1,0.1),0.75,-0.45],0.18,
+	[rr2(-0.08,0.08),0.55,-0.8],0.04,lat,0.032,1);
+  */
   }
   if(poll!==undefined)for(let s=0;s<NF;s++){                         // CIUFFO sulla fronte
     addStrand(poll,poll,0,[rr2(-5,5),rr2(-2,1),rr2(-2,2)],5,rr2(14,24),[rr2(-0.35,0.35),0.1,0.9],0.30,[rr2(-0.3,0.3),0.2,0.8],0.2,0,0.03,2);
@@ -2095,6 +2155,20 @@ function animalEnvF(x,z,rad){                     // fattore di velocità: pende
   const wade=(th<WATER_Y-0.15&&rockTop(x,z)<=th+0.12)?0.65:1;
   return slopeF*wade*bushDrag(x,z,rad);
 }
+function separateFromAnimals(me,rad){            // cane/cervo non compenetrano gli altri animali: se entrano nel raggio vengono rimessi sul bordo
+  const push=(o,r)=>{
+    let dx=me.x-o.x,dz=me.z-o.z;const d=Math.hypot(dx,dz),m=rad+r;
+    if(d<m){if(d<1e-3){dx=Math.sin(me.h);dz=Math.cos(me.h);}else{dx/=d;dz/=d;}me.x=o.x+dx*m;me.z=o.z+dz*m;}
+  };
+  if(wolf&&wolf.state)push(wolf.state,0.55*WOLF_SCALE_FIX);
+  if(horse&&horse.state)push(horse.state,3.4*HORSE_SCALE_FIX*0.7);     // stesso raggio che il lupo usa per il cavallo
+  if(dog&&dog.st!==me)push(dog.st,0.5);
+  if(deer&&deer.st.ready&&deer.st!==me)push(deer.st,0.9);
+  if(sheep&&sheep.flocks)for(const fl of sheep.flocks){
+    if(Math.hypot(fl.x-me.x,fl.z-me.z)>fl.R+8)continue;               // branco lontano: salta
+    for(const s of fl.sheep){if(s.dead||s.hid)continue;push(s,0.62*s.sc*SHEEP_SCALE_FIX);}
+  }
+}
 function groundSmooth(st,gyT,dt,k){                     // quota filtrata: salire/scendere da un sasso senza scatti
   if(st.gy===undefined||Math.abs(st.gy-gyT)>2.5)st.gy=gyT;else st.gy+=(gyT-st.gy)*Math.min(1,dt*k);
   return st.gy;
@@ -2905,6 +2979,7 @@ function createDog(scene){
       if(ok(nx,nz)){st.x=nx;st.z=nz;}else if(ok(nx,st.z))st.x=nx;else if(ok(st.x,nz))st.z=nz;else st.v*=0.5;
     }
     st.ph+=st.v*st.env*dt*(st.v>4.2?3.8:6.5);
+	separateFromAnimals(st,0.5);//separa dagli altri animali
     mBark-=dt;
     if(c.act&&mBark<=0){dogBark(st.x,st.z);st.pulse=1;mBark=0.16;}      // ogni pressione di H = un "bau" (stesso tasto dell'ululato)
     st.pulse=Math.max(0,st.pulse-dt*6);
@@ -2974,6 +3049,7 @@ function createDog(scene){
     }
     const vf=st.v*st.env*(Math.sin(st.h)*st.mx+Math.cos(st.h)*st.mz);            // con segno: indietreggiando le zampe girano al contrario
     st.ph+=vf*dt*(st.v>4.2?3.8:6.5);
+	separateFromAnimals(st,0.5);//separa dagli altri animali
 
     /* abbaio: serie di 2-3 "bau" ogni ~1-2 s finché il lupo è entro 15 m */
     st.barkCd-=dt;
@@ -3111,6 +3187,7 @@ function createDeer(scene){
       if(ok(nx,nz)){st.x=nx;st.z=nz;}else if(ok(nx,st.z))st.x=nx;else if(ok(st.x,nz))st.z=nz;else st.v*=0.5;
     }
     st.ph+=st.v*st.env*dt/(st.v>2.2?1.9:1.1);
+	separateFromAnimals(st,0.75);//separa dagli altri animali
     st.graze+=(0-st.graze)*Math.min(1,dt*4);st.alert+=(0-st.alert)*Math.min(1,dt*4);
     let bt=0;                                                       // testata: testa su (carica) -> giu' di scatto -> recupero
     if(bu>=0){
@@ -3164,6 +3241,7 @@ function createDeer(scene){
         if(o===-1.0)st.v*=0.5;}
     }
     st.ph+=st.v*st.env*dt/(st.v>2.2?1.9:1.1);
+	separateFromAnimals(st,0.75);//separa dagli altri animali
     const grazeT=(st.mode==='graze'&&st.v<0.15)?1:0,alertT=st.mode==='alert'?1:(st.mode==='flee'?0.5:0);
     st.graze+=(grazeT-st.graze)*Math.min(1,dt*2.2);st.alert+=(alertT-st.alert)*Math.min(1,dt*4);
     const bob=poseDeer(D,dt,st.ph,st.v,st.graze,st.alert,st.t);
@@ -3275,7 +3353,10 @@ function* stage3(c){
     for(let b=0,k=4+((rg2()*5)|0);b<k&&n<G;b++){
       const px=cx+(rg2()-0.5)*1.5,pz=cz+(rg2()-0.5)*1.5,py=hAt(px,pz);if(py<0.2)continue;
       off[n*3]=px;off[n*3+1]=py-0.04;off[n*3+2]=pz;
-      dat[n*4]=rg2()*6.2832;dat[n*4+1]=(0.5+0.8*rg2())*tall;dat[n*4+2]=0.11+0.08*rg2();dat[n*4+3]=rg2();
+      dat[n*4]=rg2()*6.2832;dat[n*4+1]=(0.5+0.8*rg2())*tall;
+	  //dat[n*4+2]=0.11+0.08*rg2();    //erba: era 11-19 cm di base
+	  dat[n*4+2]=0.05+0.04*rg2();      //erba: nuovo: 5-9 cm
+	  dat[n*4+3]=rg2();
       const v=0.88+0.24*rg2();col[n*3]=tc.r*v;col[n*3+1]=tc.g*v;col[n*3+2]=tc.b*v;n++;
     }
   }
@@ -3354,7 +3435,7 @@ const hint=document.getElementById('hint');
 /* messaggi contestuali nella pillola #hint */
 let hintTm=0;
 function showHint(msg,ms){hint.textContent=msg;hint.style.opacity=1;clearTimeout(hintTm);if(ms)hintTm=setTimeout(()=>hint.style.opacity=0,ms);}
-showHint(isTouch?'Joystick: su corri · lati sterzi · Morsi · Ulula · trascina per guardare intorno':'↑ corri · ← → sterzi · Spazio: morso · H: ululato · C: cambia camera · A D W S: sguardo',10000);
+showHint(isTouch?'Joystick: direzione · Morso · Ululato · trascina per guardare intorno':'←↑→ direzione · Spazio: morso · H: ululato · C: cambia camera · A D W S: sguardo',5000);
 const keys=new Set();
 /* input condiviso tra tastiera, joystick virtuale e pulsanti touch */
 const input={jx:0,jy:0,bite:false,howl:false,act:false};
@@ -3680,7 +3761,7 @@ function applyTOD(s){
   const cu=cloudMat.uniforms;cu.uSunDir.value.copy(sunE>-0.08?su.uDisc.value:su.uMoon.value);
   cu.uCLit.value.set(m(a.cL[0],b.cL[0]),m(a.cL[1],b.cL[1]),m(a.cL[2],b.cL[2]));
   cu.uCShade.value.set(m(a.cS[0],b.cS[0]),m(a.cS[1],b.cS[1]),m(a.cS[2],b.cS[2]));
-  const fd=m(a.fogD,b.fogD);U.uFogDensity.value=fd;scene.fog.density=fd;
+  const fd=m(a.fogD,b.fogD)*FOG_FIX;U.uFogDensity.value=fd;scene.fog.density=fd;
   const fc=U.uFogColor.value;fc.setRGB(Math.pow(C.horizon.r,1/2.2),Math.pow(C.horizon.g,1/2.2),Math.pow(C.horizon.b,1/2.2));
   scene.fog.color.copy(fc);renderer.setClearColor(fc,1);
 }
@@ -3754,7 +3835,7 @@ function init(){
   try{                                            // il cavallo non deve mai impedire di vedere la valle
     horse=createHorse(scene);
     const fx=-Math.sin(DEF.th),fz=-Math.cos(DEF.th);horse.place(DEF.x-fx*34,DEF.z-fz*34,fx,fz);   // ~25 m davanti alla camera iniziale
-    document.getElementById('coat').textContent='Cavallo arabo · manto '+horse.coat.n;
+    document.getElementById('coat').textContent='Cavallo arabo · manto '+horse.coat.n+' ↻';
 	document.getElementById('coat').addEventListener('click',()=>{
 		horse.nextCoat();
 	});
