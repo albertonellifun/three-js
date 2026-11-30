@@ -127,18 +127,7 @@
     height: 100%;
     display: block;
   }
-  #minimap-label {
-    position: absolute;
-    bottom: 2px;
-    left: 6px;
-    font-size: 10px;
-    font-weight: bold;
-    color: #55ffff;
-    letter-spacing: 1px;
-    text-shadow: 1px 1px 0 #000;
-    pointer-events: none;
-  }
-
+  
   /* Pulsante God Mode on/off (sopra l'overlay PLAY così resta cliccabile in pausa) */
   #godmode-btn {
     position: absolute;
@@ -422,7 +411,6 @@
 
     <div id="minimap-box">
       <canvas id="minimap-canvas" width="176" height="176"></canvas>
-      <div id="minimap-label">MINIMAP</div>
     </div>
 
     <div id="mobile-controls">
@@ -503,17 +491,20 @@
   var CELL_WALL_GRAY = 10;
   var CELL_WALL_BLUE = 11;
   var CELL_WALL_METAL = 12;
-  var CELL_WALL_WOOD_DECOR = 13;//svastica
+  var CELL_WALL_WOOD_DECOR = 13;//svas
   var CELL_WALL_GRAY_DECOR = 14;
   var CELL_WALL_BLUE_DECOR = 15;
   var CELL_WALL_METAL_DECOR = 16;
   var CELL_WALL_STONE_DECOR = 17;
-    var CELL_WALL_BRICK_DECOR = 18;
+  var CELL_WALL_BRICK_DECOR = 18;
   var CELL_WALL_WHITE_ROCK = 19;
   var CELL_WALL_WHITE_CAGE = 20;
   var CELL_WALL_GRAY_CAGE = 21;
   var CELL_WALL_BLUE_CAGE = 22;
   var CELL_WALL_METAL_CAGE = 23;
+  var CELL_WALL_BIG_STONE = 24;
+  var CELL_WALL_BIG_STONE_DECOR = 25;
+  var CELL_WALL_BIG_STONE_CAGE = 26;
   var wallThemes = [
 	CELL_WALL_STONE,
 	CELL_WALL_BRICK,
@@ -522,8 +513,18 @@
     CELL_WALL_MOSS,
 	CELL_WALL_GRAY,
 	CELL_WALL_BLUE,
-		CELL_WALL_METAL,
-    CELL_WALL_WHITE_ROCK
+	CELL_WALL_METAL,
+    CELL_WALL_WHITE_ROCK,
+	CELL_WALL_BIG_STONE
+  ];
+  var decorThemes = [
+	CELL_WALL_WOOD_DECOR,
+	CELL_WALL_GRAY_DECOR,
+	CELL_WALL_BLUE_DECOR,
+	CELL_WALL_METAL_DECOR,
+	CELL_WALL_STONE_DECOR,
+	CELL_WALL_BRICK_DECOR,
+	CELL_WALL_BIG_STONE_DECOR,
   ];
 
   /* ============================================================================
@@ -541,6 +542,7 @@
     fireCooldown: 0,
     weaponRecoil: 0,
     pumpProgress: 0,
+	gatlingSpinSpeed: 0,//bwuhauhauha
     muzzleLightTimer: 0,
     faceLookDir: 0, // -1 sinistra, 0 centro, 1 destra
     faceTimer: 0,
@@ -673,7 +675,7 @@
   }
   
     // Genera una delle quattro decorazioni pixel-art per il pannello a parete.
-  function svastica(d, b, r, s) {
+  function svas(d, b, r, s) {
     // Bump e roughness uniformi mantengono il pannello piatto sopra i mattoni.
     b.fillStyle = '#808080';
     b.fillRect(24, 14, 80, 96);
@@ -995,11 +997,11 @@
         r.fillRect(bx, by, bw, bh);
       }
     }
-	svastica(d,b,r,s);
+	svas(d,b,r,s);
   });
 
 
-  // 2. Mattoni Rossi del Castello
+  // 2. Mattoni piccoli Rossi del Castello
   var brickTex = createPixelPBRTexture(128, function(d, b, r, s) {
     d.fillStyle = '#2a1816';
     d.fillRect(0, 0, s, s);
@@ -1066,28 +1068,75 @@
         r.fillRect(bx, by, bw, bh);
       }
     }
-	svastica(d,b,r,s);
+	svas(d,b,r,s);
   });
-
  
-  
   
   // 3. Pannelli in legno; la decorazione è una variante separata, usata solo al centro dei lati.
   var woodTex = createPixelPBRTexture(128, function(d, b, r, s) {
     d.fillStyle = '#4a2810';
     d.fillRect(0, 0, s, s);
+
     b.fillStyle = '#808080';
     b.fillRect(0, 0, s, s);
-    r.fillStyle = '#707070';
+
+    r.fillStyle = '#858585';
     r.fillRect(0, 0, s, s);
-    for (var x = 0; x < s; x += 16) {
-      var tone = 68 + Math.floor(hash2(x, 3) * 26);
-      d.fillStyle = 'rgb(' + tone + ',' + Math.floor(tone * 0.52) + ',' + Math.floor(tone * 0.22) + ')';
-      d.fillRect(x + 1, 0, 14, s);
-      d.fillStyle = '#221004';
-      d.fillRect(x, 0, 1, s);
-      b.fillStyle = '#303030';
-      b.fillRect(x, 0, 1, s);
+
+    var boards = 8;
+    var boardW = s / boards;
+
+    for (var col = 0; col < boards; col++) {
+        var seed = hash2(col + 17, 31);
+        var base = 76 + Math.floor(seed * 28);
+        var bx = col * boardW;
+
+        // Colore base
+        d.fillStyle = 'rgb(' + base + ',' +
+            Math.floor(base * 0.53) + ',' +
+            Math.floor(base * 0.27) + ')';
+        d.fillRect(bx + 1, 0, boardW - 1, s);
+
+        // Variazioni cromatiche minime
+        for (var x = 0; x < boardW; x++) {
+            var grain = hash2(col * 31 + x, 12);
+            var tone = base + Math.floor(grain * 5) - 2;
+
+            d.fillStyle = 'rgb(' + tone + ',' +
+                Math.floor(tone * 0.53) + ',' +
+                Math.floor(tone * 0.27) + ')';
+
+            d.fillRect(bx + x, 0, 1, s);
+        }
+
+        // Pochissime venature, quasi impercettibili
+        for (var g = 0; g < 3; g++) {
+            var gx = bx + 3 + Math.floor(
+                hash2(g + 100, col + 20) * (boardW - 6)
+            );
+
+            var gy = Math.floor(hash2(g + 200, col + 30) * s);
+            var len = 15 + Math.floor(
+                hash2(g + 300, col + 40) * 35
+            );
+
+            d.fillStyle = 'rgba(35, 18, 8, 0.07)';
+            d.fillRect(gx, gy, 1, len);
+
+            d.fillStyle = 'rgba(190, 130, 75, 0.05)';
+            d.fillRect(gx + 1, gy, 1, len);
+        }
+
+        // Separazione tra le tavole
+        d.fillStyle = '#221004';
+        d.fillRect(bx, 0, 1, s);
+
+        b.fillStyle = '#454545';
+        b.fillRect(bx, 0, 1, s);
+
+        // Bordo appena illuminato
+        d.fillStyle = 'rgba(190, 125, 65, 0.08)';
+        d.fillRect(bx + 1, 0, 1, s);
     }
   });
   
@@ -1101,7 +1150,7 @@
       d.fillStyle = '#221004';
       d.fillRect(x, 0, 1, s);
     }
-    svastica(d,b,r,s);
+    svas(d,b,r,s);
   });
 
   // 4. Porta Scorrevole Metallica Ciano/Verde Acqua (iconica Wolf3D!)
@@ -1572,68 +1621,110 @@
     b.fillRect(24, 24, s - 48, s - 48);
   }, 96, 96);
 
-    // 7. Placche di roccia angolari, con contorni profondi e luci pixel-art.
+  // 7. Placche di roccia angolari, con contorni profondi e luci pixel-art.
   var rockTex = createPixelPBRTexture(128, function(d, b, r, s) {
     d.fillStyle = '#211b17';
     d.fillRect(0, 0, s, s);
+
     b.fillStyle = '#161616';
     b.fillRect(0, 0, s, s);
+
     r.fillStyle = '#d8d8d8';
     r.fillRect(0, 0, s, s);
 
-    var rows = 6;
+    var rows = 5;
+    var cols = 3;
+
+    // Percentuale di spazio tra le rocce
+    var gapX = 0.045;
+    var gapY = 0.055;
+
     var rowH = s / rows;
-    var cols = 4;
     var colW = s / cols;
+
+    // Dimensioni ricavate automaticamente dalla cella
+    var rockW = colW * (1 - gapX);
+    var rockH = rowH * (1 - gapY);
+
     for (var row = 0; row < rows; row++) {
-      var offset = row % 2 ? -colW * 0.5 : 0;
+
+      // Sfalsamento alternato, proporzionale alla larghezza
+      var offset = row % 2 ? -colW * 0.25 : 0;
+
       for (var ci = -1; ci <= cols; ci++) {
+
         var col = ((ci % cols) + cols) % cols;
+
         var seed = hash2(col + 17, row + 31);
-        var bx = ci * colW + offset + 2;
-        var by = row * rowH + 2;
-        var bw = 25 + Math.floor(seed * 6);
-        var bh = rowH - 5;
         var n = hash2(col * 7 + 2, row * 11 + 4);
+
+        var bx = ci * colW + offset + (colW - rockW) / 2;
+        var by = row * rowH + (rowH - rockH) / 2;
+
+        // Piccole variazioni dimensionali, senza sovrapposizioni
+        var variationW = (seed - 0.5) * rockW * 0.06;
+        var bw = rockW + variationW;
+        var bh = rockH;
+
         var red = 86 + Math.floor(n * 65);
         var green = 56 + Math.floor(n * 43);
         var blue = 37 + Math.floor(n * 30);
-        var cut = 4 + Math.floor(seed * 5);
+
+        // Forma irregolare proporzionale alla dimensione
+        var cut = bw * (0.12 + seed * 0.06);
+        var bevel = Math.max(1, bw * 0.12);
+        var depth = Math.max(1, bh * 0.12);
+
         var points = [
-          [bx + cut, by], [bx + bw - 4, by + 1], [bx + bw, by + 5],
-          [bx + bw - 2, by + bh - 4], [bx + bw - 7, by + bh],
-          [bx + 4, by + bh - 1], [bx, by + bh - 6]
+          [bx + cut, by],
+          [bx + bw - bevel, by + 1],
+          [bx + bw, by + depth],
+          [bx + bw - depth * 0.5, by + bh - depth],
+          [bx + bw - bevel * 1.5, by + bh],
+          [bx + bevel, by + bh - 1],
+          [bx, by + bh - depth]
         ];
+
+        // Ombra
         d.fillStyle = '#100d0b';
         d.beginPath();
         d.moveTo(points[0][0] - 2, points[0][1] + 2);
-        for (var p = 1; p < points.length; p++) d.lineTo(points[p][0], points[p][1] + 2);
+        for (var p = 1; p < points.length; p++)
+          d.lineTo(points[p][0], points[p][1] + 2);
         d.closePath();
         d.fill();
+
+        // Corpo
         d.fillStyle = 'rgb(' + red + ',' + green + ',' + blue + ')';
         d.beginPath();
         d.moveTo(points[0][0], points[0][1]);
-        for (var q = 1; q < points.length; q++) d.lineTo(points[q][0], points[q][1]);
+        for (var q = 1; q < points.length; q++)
+          d.lineTo(points[q][0], points[q][1]);
         d.closePath();
         d.fill();
+
+        // Luce
         d.fillStyle = 'rgba(235, 190, 135, 0.36)';
         d.beginPath();
         d.moveTo(points[0][0], points[0][1]);
         d.lineTo(points[1][0], points[1][1]);
         d.lineTo(points[2][0], points[2][1]);
         d.lineTo(points[3][0], points[3][1]);
-        d.lineTo(points[2][0] - 3, points[2][1] + 3);
-        d.lineTo(points[1][0] - 2, points[1][1] + 3);
+        d.lineTo(points[2][0] - bevel, points[2][1] + depth);
+        d.lineTo(points[1][0] - bevel * 0.5, points[1][1] + depth);
         d.closePath();
         d.fill();
+
+        // Normal
         b.fillStyle = '#b8b8b8';
         b.beginPath();
         b.moveTo(points[0][0], points[0][1]);
-        for (var bp = 1; bp < points.length; bp++) b.lineTo(points[bp][0], points[bp][1]);
+        for (var bp = 1; bp < points.length; bp++)
+          b.lineTo(points[bp][0], points[bp][1]);
         b.closePath();
         b.fill();
-        b.fillStyle = '#242424';
-        b.fillRect(bx + 5, by + 8, 3, 2);
+
+        // Roughness
         var rough = 145 + Math.floor(n * 90);
         r.fillStyle = 'rgb(' + rough + ',' + rough + ',' + rough + ')';
         r.fillRect(bx, by, bw, bh);
@@ -1641,122 +1732,691 @@
     }
   });
 
-    // Muro tileabile di rocce chiare, con blocchi irregolari e malta profonda.
+  // Muro tileabile di rocce chiare, con blocchi irregolari e malta profonda.
   var whiteRockTex = createPixelPBRTexture(128, function(d, b, r, s) {
-    d.fillStyle = '#343638';
+    d.fillStyle = '#211b17';
     d.fillRect(0, 0, s, s);
-    b.fillStyle = '#343434';
+
+    b.fillStyle = '#161616';
     b.fillRect(0, 0, s, s);
-    r.fillStyle = '#777777';
+
+    r.fillStyle = '#d8d8d8';
     r.fillRect(0, 0, s, s);
 
-    var rows = 4;
-    var cols = 4;
-    var cellW = s / cols;
-    var cellH = s / rows;
-    for (var row = -1; row <= rows; row++) {
-      var rowId = ((row % rows) + rows) % rows;
-      var offset = rowId % 2 ? -cellW * 0.5 : 0;
-      for (var col = -1; col <= cols + 1; col++) {
-        var colId = ((col % cols) + cols) % cols;
-        var seed = hash2(colId + 37, rowId + 53);
-        var bx = col * cellW + offset + 2;
-        var by = row * cellH + 2;
-        var bw = cellW - 4;
-        var bh = cellH - 4;
-        var cut = 3 + Math.floor(seed * 4);
+    var rows = 5;
+    var cols = 3;
+
+    // Percentuale di spazio tra le rocce
+    var gapX = 0.045;
+    var gapY = 0.055;
+
+    var rowH = s / rows;
+    var colW = s / cols;
+
+    // Dimensioni ricavate automaticamente dalla cella
+    var rockW = colW * (1 - gapX);
+    var rockH = rowH * (1 - gapY);
+
+    for (var row = 0; row < rows; row++) {
+
+      // Sfalsamento alternato, proporzionale alla larghezza
+      var offset = row % 2 ? -colW * 0.35 : 0;
+
+      for (var ci = -1; ci <= cols; ci++) {
+
+        var col = ((ci % cols) + cols) % cols;
+
+        var seed = hash2(col + 17, row + 31);
+        var n = hash2(col * 7 + 2, row * 11 + 4);
+
+        var bx = ci * colW + offset + (colW - rockW) / 2;
+        var by = row * rowH + (rowH - rockH) / 2;
+
+        // Piccole variazioni dimensionali, senza sovrapposizioni
+        var variationW = (seed - 0.5) * rockW * 0.06;
+        var bw = rockW + variationW;
+        var bh = rockH;
+
+		var white = 50 + Math.floor(n * 80);
+        
+        // Forma irregolare proporzionale alla dimensione
+        var cut = bw * (0.12 + seed * 0.06);
+        var bevel = Math.max(1, bw * 0.12);
+        var depth = Math.max(1, bh * 0.12);
+
         var points = [
-          [bx + cut, by], [bx + bw - 5, by + 1], [bx + bw, by + cut],
-          [bx + bw - 1, by + bh - 5], [bx + bw - cut, by + bh],
-          [bx + 5, by + bh - 1], [bx, by + bh - cut]
+          [bx + cut, by],
+          [bx + bw - bevel, by + 1],
+          [bx + bw, by + depth],
+          [bx + bw - depth * 0.5, by + bh - depth],
+          [bx + bw - bevel * 1.5, by + bh],
+          [bx + bevel, by + bh - 1],
+          [bx, by + bh - depth]
         ];
-        var tone = 132 + Math.floor(seed * 48);
-        d.fillStyle = 'rgb(' + tone + ',' + (tone + 2) + ',' + (tone + 5) + ')';
+
+        // Ombra
+        d.fillStyle = '#100d0b';
         d.beginPath();
-        d.moveTo(points[0][0], points[0][1]);
-        for (var p = 1; p < points.length; p++) d.lineTo(points[p][0], points[p][1]);
+        d.moveTo(points[0][0] - 2, points[0][1] + 2);
+        for (var p = 1; p < points.length; p++)
+          d.lineTo(points[p][0], points[p][1] + 2);
         d.closePath();
         d.fill();
 
-        // Bordi luminosi in alto/sinistra e ombre sul lato opposto.
-        d.fillStyle = 'rgba(255,255,255,0.34)';
+        // Corpo
+        d.fillStyle = 'rgb(' + white + ',' + white + ',' + white + ')';
+        d.beginPath();
+        d.moveTo(points[0][0], points[0][1]);
+        for (var q = 1; q < points.length; q++)
+          d.lineTo(points[q][0], points[q][1]);
+        d.closePath();
+        d.fill();
+
+        // Luce
+        d.fillStyle = 'rgba(195, 190, 185, 0.36)';
         d.beginPath();
         d.moveTo(points[0][0], points[0][1]);
         d.lineTo(points[1][0], points[1][1]);
         d.lineTo(points[2][0], points[2][1]);
-        d.lineTo(points[2][0] - 3, points[2][1] + 4);
-        d.lineTo(points[1][0] - 3, points[1][1] + 3);
-        d.closePath();
-        d.fill();
-        d.fillStyle = 'rgba(12,13,14,0.52)';
-        d.beginPath();
-        d.moveTo(points[2][0], points[2][1]);
         d.lineTo(points[3][0], points[3][1]);
-        d.lineTo(points[4][0], points[4][1]);
-        d.lineTo(points[4][0] - 3, points[4][1] - 4);
-        d.lineTo(points[3][0] - 3, points[3][1] - 3);
+        d.lineTo(points[2][0] - bevel, points[2][1] + depth);
+        d.lineTo(points[1][0] - bevel * 0.5, points[1][1] + depth);
         d.closePath();
         d.fill();
 
-        var bump = 155 + Math.floor(seed * 65);
-        b.fillStyle = 'rgb(' + bump + ',' + bump + ',' + bump + ')';
+        // Normal
+        b.fillStyle = '#b8b8b8';
         b.beginPath();
         b.moveTo(points[0][0], points[0][1]);
-        for (var bp = 1; bp < points.length; bp++) b.lineTo(points[bp][0], points[bp][1]);
+        for (var bp = 1; bp < points.length; bp++)
+          b.lineTo(points[bp][0], points[bp][1]);
         b.closePath();
         b.fill();
-        var rough = 190 + Math.floor(seed * 45);
+
+        // Roughness
+        var rough = 145 + Math.floor(n * 90);
         r.fillStyle = 'rgb(' + rough + ',' + rough + ',' + rough + ')';
-        r.beginPath();
-        r.moveTo(points[0][0], points[0][1]);
-        for (var rp = 1; rp < points.length; rp++) r.lineTo(points[rp][0], points[rp][1]);
-        r.closePath();
-        r.fill();
+        r.fillRect(bx, by, bw, bh);
       }
     }
-  }, 2, 2);
+  });
 
-  // 8. Muro di Pietra Antica con Muschio e Crepe
-  var mossWallTex = createPixelPBRTexture(128, function(d, b, r, s) {
-    d.fillStyle = '#1c2420';
-    d.fillRect(0, 0, s, s);
-    b.fillStyle = '#222222';
-    b.fillRect(0, 0, s, s);
-    r.fillStyle = '#cccccc';
-    r.fillRect(0, 0, s, s);
+  
 
-    var rows = 6;
-    var rowH = s / rows;
-    for (var row = 0; row < rows; row++) {
-      var cols = 3;
-      var colW = s / cols;
-      var off = (row % 2) * (colW * 0.5);
-      for (var ci = -1; ci <= cols; ci++) {
-        var col = ((ci % cols) + cols) % cols;
-        var bx = ci * colW + off + 2;
-        var by = row * rowH + 2;
-        var bw = colW - 4;
-        var bh = rowH - 4;
-        var h = hash2(col + 11, row + 23);
-        var baseG = 66 + Math.floor(h * 34);
-        d.fillStyle = 'rgb(' + Math.floor(baseG * 0.72) + ',' + baseG + ',' + Math.floor(baseG * 0.78) + ')';
-        d.fillRect(bx, by, bw, bh);
+//muro pietrato irregolare bianco (wolf3d riprodotto da opus!)
+function createPietratoIrregolareBiancoTexture(addSvas=false) {
+  var xxx = createPixelPBRTexture(128, function(d, b, r, s) {
 
-        // Chiazze di muschio verde scuro
-        if (h > 0.42) {
-          d.fillStyle = 'rgba(42, 108, 44, 0.55)';
-          d.fillRect(bx + 3, by + bh - 8, bw - 6, 6);
+    const tileSize = 128;
+    const grid = 8;
+    const cell = tileSize / grid;
+    const bevelWidth = 3.2;
+    const normalStrength = 3.5;
+    const bakeLighting = true;
+
+    const mod = (n, m) => ((n % m) + m) % m;
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+    const hash = (x, y) => {
+        const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+        return n - Math.floor(n);
+    };
+
+    const noise = (x, y, seed) => {
+        const ix = Math.floor(x);
+        const iy = Math.floor(y);
+        const fx = x - ix;
+        const fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uy = fy * fy * (3 - 2 * fy);
+
+        const a = hash(ix + seed * 17, iy);
+        const c = hash(ix + 1 + seed * 17, iy);
+        const e = hash(ix + seed * 17, iy + 1);
+        const f = hash(ix + 1 + seed * 17, iy + 1);
+
+        return (a + (c - a) * ux) * (1 - uy)
+             + (e + (f - e) * ux) * uy;
+    };
+
+    // --------------------------------------------
+    // DISPOSIZIONE DEI BLOCCHI SU GRIGLIA PERIODICA
+    // --------------------------------------------
+
+    const shapes = [
+        [2, 1], [1, 2], [2, 2], [3, 1], [1, 3],
+        [3, 2], [2, 3], [4, 2], [2, 4]
+    ];
+
+    const owner = new Int32Array(grid * grid).fill(-1);
+    const stones = [];
+
+    const isFree = (gx, gy, w, h) => {
+        for (let yy = 0; yy < h; yy++) {
+            for (let xx = 0; xx < w; xx++) {
+                const index = mod(gy + yy, grid) * grid + mod(gx + xx, grid);
+                if (owner[index] !== -1) return false;
+            }
+        }
+        return true;
+    };
+
+    // Ordine casuale deterministico: evita linee dritte lungo i bordi del tile.
+    const order = [...Array(grid * grid).keys()];
+
+    for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(hash(i, 7) * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+    }
+
+    for (const start of order) {
+        if (owner[start] !== -1) continue;
+
+        const sx = start % grid;
+        const sy = Math.floor(start / grid);
+        const id = stones.length;
+
+        let placed = { gx: sx, gy: sy, w: 1, h: 1 };
+        const first = Math.floor(hash(id, 3) * shapes.length);
+
+        search:
+        for (let k = 0; k < shapes.length; k++) {
+            const [w, h] = shapes[(first + k) % shapes.length];
+
+            for (let oy = 0; oy < h; oy++) {
+                for (let ox = 0; ox < w; ox++) {
+                    if (isFree(sx - ox, sy - oy, w, h)) {
+                        placed = {
+                            gx: mod(sx - ox, grid),
+                            gy: mod(sy - oy, grid),
+                            w,
+                            h
+                        };
+                        break search;
+                    }
+                }
+            }
         }
 
-        var bVal = 150 + Math.floor(h * 90);
-        b.fillStyle = 'rgb(' + bVal + ',' + bVal + ',' + bVal + ')';
-        b.fillRect(bx, by, bw, bh);
-      }
+        for (let yy = 0; yy < placed.h; yy++) {
+            for (let xx = 0; xx < placed.w; xx++) {
+                owner[
+                    mod(placed.gy + yy, grid) * grid +
+                    mod(placed.gx + xx, grid)
+                ] = id;
+            }
+        }
+
+        stones.push({
+            id,
+            ...placed,
+            left: 1.5 + hash(id, 11) * 1.5,
+            right: 1.5 + hash(id, 12) * 1.5,
+            top: 1.5 + hash(id, 13) * 1.5,
+            bottom: 1.5 + hash(id, 14) * 1.5,
+            radius: 2 + hash(id, 15) * 2.5,
+            tone: 112 + hash(id, 16) * 40,
+            height: 0.75 + hash(id, 17) * 0.2,
+            tiltX: (hash(id, 18) - 0.5) * 0.004,
+            tiltY: (hash(id, 19) - 0.5) * 0.004
+        });
     }
-    });
+
+    // --------------------------------------------
+    // ALBEDO, ROUGHNESS E HEIGHT MAP
+    // --------------------------------------------
+
+    const colorImage = d.createImageData(s, s);
+    const roughImage = r.createImageData(s, s);
+    const normalImage = b.createImageData(s, s);
+
+    const albedo = new Float32Array(s * s);
+    const heights = new Float32Array(s * s);
+
+    const pixelScale = s / tileSize;
+
+    for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+
+            const px = (x + 0.5) / pixelScale;
+            const py = (y + 0.5) / pixelScale;
+
+            const cx = mod(Math.floor(px / cell), grid);
+            const cy = mod(Math.floor(py / cell), grid);
+            const stone = stones[owner[cy * grid + cx]];
+
+            const lx = mod(px - stone.gx * cell, tileSize);
+            const ly = mod(py - stone.gy * cell, tileSize);
+
+            const W = stone.w * cell;
+            const H = stone.h * cell;
+
+            const centerX = (stone.left + W - stone.right) / 2;
+            const centerY = (stone.top + H - stone.bottom) / 2;
+            const halfX = (W - stone.left - stone.right) / 2;
+            const halfY = (H - stone.top - stone.bottom) / 2;
+
+            // Distanza da un rettangolo con angoli arrotondati.
+            const qx = Math.abs(lx - centerX) - halfX + stone.radius;
+            const qy = Math.abs(ly - centerY) - halfY + stone.radius;
+
+            const outside =
+                Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) +
+                Math.min(Math.max(qx, qy), 0) -
+                stone.radius;
+
+            const wobble = (noise(lx * 0.22, ly * 0.22, stone.id + 5) - 0.5) * 1.6;
+            const inside = -(outside + wobble);
+
+            const coverage = clamp(inside * pixelScale + 0.5, 0, 1);
+
+            const t = clamp(inside / bevelWidth, 0, 1);
+            const bevel = Math.sqrt(1 - (1 - t) * (1 - t));
+
+            const speck = hash(x, y);
+            const cloud = noise(lx * 0.15, ly * 0.15, stone.id + 31);
+
+            const index = y * s + x;
+
+            const stoneColor =
+                stone.tone +
+                (speck - 0.5) * 24 +
+                (cloud - 0.5) * 16;
+
+            const gapColor = 34 + speck * 14;
+
+            albedo[index] = gapColor * (1 - coverage) + stoneColor * coverage;
+
+            heights[index] =
+                0.04 + speck * 0.01 +
+                bevel * (
+                    stone.height +
+                    lx * stone.tiltX +
+                    ly * stone.tiltY +
+                    (cloud - 0.5) * 0.06 +
+                    (speck - 0.5) * 0.02
+                );
+
+            const roughness = 238 * (1 - coverage) +
+                (200 + speck * 30) * coverage;
+
+            const i = index * 4;
+            roughImage.data[i] = roughness;
+            roughImage.data[i + 1] = roughness;
+            roughImage.data[i + 2] = roughness;
+            roughImage.data[i + 3] = 255;
+        }
+    }
+
+    // --------------------------------------------
+    // NORMAL MAP E LUCE
+    // --------------------------------------------
+
+    const getHeight = (x, y) => heights[mod(y, s) * s + mod(x, s)];
+
+    const shadowOffset = Math.max(1, Math.round(2 * pixelScale));
+    const lx = -0.55;
+    const ly = -0.55;
+    const lz = 0.63;
+
+    for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+
+            const index = y * s + x;
+            const i = index * 4;
+
+            const dx = (getHeight(x + 1, y) - getHeight(x - 1, y))
+                * normalStrength / pixelScale;
+            const dy = (getHeight(x, y + 1) - getHeight(x, y - 1))
+                * normalStrength / pixelScale;
+
+            const length = Math.hypot(dx, dy, 1);
+            const nx = -dx / length;
+            const ny = -dy / length;
+            const nz = 1 / length;
+
+            normalImage.data[i] = Math.round(128 + nx * 127);
+            normalImage.data[i + 1] = Math.round(128 + ny * 127);
+            normalImage.data[i + 2] = Math.round(128 + nz * 127);
+            normalImage.data[i + 3] = 255;
+
+            let value = albedo[index];
+
+            if (bakeLighting) {
+                const diffuse = nx * lx + ny * ly + nz * lz;
+                const shade = clamp(0.25 + diffuse * 1.15, 0.2, 1.5);
+
+                // Ombra proiettata in basso a destra nelle fughe.
+                const occlusion = clamp(
+                    (getHeight(x - shadowOffset, y - shadowOffset) -
+                     getHeight(x, y)) * 1.6,
+                    0,
+                    0.6
+                );
+
+                value = value * shade * (1 - occlusion);
+            }
+
+            colorImage.data[i] = value;
+            colorImage.data[i + 1] = value;
+            colorImage.data[i + 2] = value;
+            colorImage.data[i + 3] = 255;
+        }
+    }
+
+    d.putImageData(colorImage, 0, 0);
+    r.putImageData(roughImage, 0, 0);
+    b.putImageData(normalImage, 0, 0);
+	
+	if(addSvas) svas(d,b,r,s);
+});
+  return xxx;
+}
+
+var bigStoneWallTex = createPietratoIrregolareBiancoTexture(false);
+
+//muro pietrato con arco e aquila della lazzie (wolf3d riprodotto da opus!)
+var bigStoneWallTexDecor = createPietratoIrregolareBiancoTexture(true);
+
+
+
+//muro pietrato grigio e marrone diagonale (wolf3d riprodotto da opus!)
+var mossWallTex = createPixelPBRTexture(128, function(d, b, r, s) {
+
+    const tileSize = 128;
+    const stoneCount = 20;
+    const gap = 1.25;
+    const bevelWidth = 2.6;
+    const normalStrength = 3.5;
+
+    const mod = (n, m) => ((n % m) + m) % m;
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const smoothstep = (a, c, v) => {
+        const t = clamp((v - a) / (c - a), 0, 1);
+        return t * t * (3 - 2 * t);
+    };
+
+    const hash = (x, y) => {
+        const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+        return n - Math.floor(n);
+    };
+
+    const noise = (x, y, seed) => {
+        const ix = Math.floor(x);
+        const iy = Math.floor(y);
+        const fx = x - ix;
+        const fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uy = fy * fy * (3 - 2 * fy);
+
+        const a = hash(ix + seed * 17, iy);
+        const c = hash(ix + 1 + seed * 17, iy);
+        const e = hash(ix + seed * 17, iy + 1);
+        const f = hash(ix + 1 + seed * 17, iy + 1);
+
+        return (a + (c - a) * ux) * (1 - uy)
+             + (e + (f - e) * ux) * uy;
+    };
+
+    const wrapDelta = value =>
+        mod(value + tileSize / 2, tileSize) - tileSize / 2;
+
+    const palette = [
+        [67, 69, 67],
+        [77, 78, 74],
+        [57, 60, 58],
+        [86, 85, 78],
+        [111, 79, 35],
+        [129, 89, 40],
+        [100, 75, 34],
+        [143, 99, 48]
+    ];
+
+    const stones = [];
+
+    // Distribuzione deterministica con distanza minima sul toro.
+    for (let attempt = 0;
+         stones.length < stoneCount && attempt < 2000;
+         attempt++) {
+
+        const x = hash(attempt, 11) * tileSize;
+        const y = hash(attempt, 29) * tileSize;
+
+        const tooClose = stones.some(stone => {
+            const dx = wrapDelta(x - stone.x);
+            const dy = wrapDelta(y - stone.y);
+            return dx * dx + dy * dy < 16 * 16;
+        });
+
+        if (tooClose) continue;
+
+        const id = stones.length;
+        const color = palette[Math.floor(hash(id, 51) * palette.length)];
+
+        const marks = [];
+
+        for (let k = 0; k < 7; k++) {
+            marks.push({
+                x: (hash(id * 13 + k, 61) - 0.5) * 28,
+                y: (hash(id * 13 + k, 62) - 0.5) * 28,
+                radius: 0.45 + hash(id * 13 + k, 63) * 1.1
+            });
+        }
+
+        stones.push({
+            id,
+            x,
+            y,
+            color,
+            marks,
+            height: 0.55 + hash(id, 71) * 0.15,
+            tiltX: (hash(id, 72) - 0.5) * 0.003,
+            tiltY: (hash(id, 73) - 0.5) * 0.003
+        });
+    }
+
+    if (stones.length !== stoneCount) {
+        throw new Error("Impossibile generare le rocce della texture.");
+    }
+
+    // Le copie mantengono gli stessi colori e dettagli ai bordi.
+    const sites = [];
+
+    for (const stone of stones) {
+        for (let ty = -1; ty <= 1; ty++) {
+            for (let tx = -1; tx <= 1; tx++) {
+                sites.push({
+                    stone,
+                    x: stone.x + tx * tileSize,
+                    y: stone.y + ty * tileSize
+                });
+            }
+        }
+    }
+
+    const colorImage = d.createImageData(s, s);
+    const roughImage = r.createImageData(s, s);
+    const normalImage = b.createImageData(s, s);
+
+    const heights = new Float32Array(s * s);
+    const bevels = new Float32Array(s * s);
+
+    for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+
+            const px = (x + 0.5) * tileSize / s;
+            const py = (y + 0.5) * tileSize / s;
+
+            let nearest = null;
+            let nearestDistance = Infinity;
+
+            for (const site of sites) {
+                const dx = px - site.x;
+                const dy = py - site.y;
+                const distance = dx * dx + dy * dy;
+
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = site;
+                }
+            }
+
+            // Distanza dai lati reali della cella, non dal secondo centro.
+            let edgeDistance = Infinity;
+
+            for (const site of sites) {
+                if (site === nearest) continue;
+
+                const sx = site.x - nearest.x;
+                const sy = site.y - nearest.y;
+                const separation = Math.hypot(sx, sy);
+
+                const dx = px - site.x;
+                const dy = py - site.y;
+
+                const distance = (
+                    dx * dx + dy * dy - nearestDistance
+                ) / (2 * separation);
+
+                edgeDistance = Math.min(edgeDistance, distance);
+            }
+
+            const stone = nearest.stone;
+            const lx = px - nearest.x;
+            const ly = py - nearest.y;
+
+            const grain = noise(lx * 0.7, ly * 0.7, stone.id);
+            const cloud = noise(lx * 0.12, ly * 0.12, stone.id + 31);
+
+            const coverage = smoothstep(gap - 0.35, gap + 0.35, edgeDistance);
+            const bevel = smoothstep(gap, gap + bevelWidth, edgeDistance);
+
+            let pits = 0;
+
+            for (const mark of stone.marks) {
+                const distance = Math.hypot(
+                    lx - mark.x,
+                    (ly - mark.y) * 1.3
+                );
+
+                pits = Math.max(
+                    pits,
+                    1 - smoothstep(mark.radius * 0.3, mark.radius, distance)
+                );
+            }
+
+            // Solchi obliqui, interrotti, sulle facce delle rocce.
+            const angle = hash(stone.id, 81) * Math.PI;
+            const u = lx * Math.cos(angle) + ly * Math.sin(angle);
+            const v = -lx * Math.sin(angle) + ly * Math.cos(angle);
+
+            const line = Math.abs(
+                v - 5 - Math.sin(u * 0.18 + stone.id) * 1.4
+            );
+
+            const scratch = (
+                1 - smoothstep(0.25, 0.85, line)
+            ) * (
+                1 - smoothstep(5, 12, Math.abs(u))
+            ) * (
+                hash(stone.id, 82) > 0.3 ? 1 : 0
+            );
+
+            const index = y * s + x;
+            const i = index * 4;
+
+            const variation =
+                (cloud - 0.5) * 17 +
+                (grain - 0.5) * 7 -
+                pits * 19 -
+                scratch * 12;
+
+            const mortar = 103 + (grain - 0.5) * 10;
+
+            for (let channel = 0; channel < 3; channel++) {
+                const face = stone.color[channel] + variation;
+                colorImage.data[i + channel] =
+                    mortar * (1 - coverage) + face * coverage;
+            }
+
+            colorImage.data[i + 3] = 255;
+
+            const roughness = clamp(
+                225 * (1 - coverage) +
+                (190 + grain * 25 + pits * 12) * coverage,
+                0,
+                255
+            );
+
+            roughImage.data[i] = roughness;
+            roughImage.data[i + 1] = roughness;
+            roughImage.data[i + 2] = roughness;
+            roughImage.data[i + 3] = 255;
+
+            heights[index] =
+                0.07 +
+                bevel * (
+                    stone.height +
+                    lx * stone.tiltX +
+                    ly * stone.tiltY +
+                    (cloud - 0.5) * 0.055 +
+                    (grain - 0.5) * 0.012 -
+                    pits * 0.035 -
+                    scratch * 0.025
+                );
+
+            bevels[index] = bevel;
+        }
+    }
+
+    const getHeight = (x, y) =>
+        heights[mod(y, s) * s + mod(x, s)];
+
+    for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+
+            const index = y * s + x;
+            const i = index * 4;
+
+            const dx = (
+                getHeight(x + 1, y) - getHeight(x - 1, y)
+            ) * normalStrength * s / tileSize;
+
+            const dy = (
+                getHeight(x, y + 1) - getHeight(x, y - 1)
+            ) * normalStrength * s / tileSize;
+
+            const length = Math.hypot(dx, dy, 1);
+            const nx = -dx / length;
+            const ny = -dy / length;
+            const nz = 1 / length;
+
+            normalImage.data[i] = Math.round(128 + nx * 127);
+            normalImage.data[i + 1] = Math.round(128 + ny * 127);
+            normalImage.data[i + 2] = Math.round(128 + nz * 127);
+            normalImage.data[i + 3] = 255;
+
+            // Luce stilizzata dall'alto a sinistra, come nel riferimento.
+            const light = clamp(1 + (dx + dy) * 0.45, 0.65, 1.3);
+            const rim = 6 * Math.sin(bevels[index] * Math.PI);
+
+            for (let channel = 0; channel < 3; channel++) {
+                colorImage.data[i + channel] =
+                    colorImage.data[i + channel] * light + rim;
+            }
+        }
+    }
+
+    d.putImageData(colorImage, 0, 0);
+    r.putImageData(roughImage, 0, 0);
+    b.putImageData(normalImage, 0, 0);
+});
+
+
+
 
   // Varianti aggiuntive: blocchi grigi classici, pietra blu e pannelli metallici.
-  function createBlockWallTexture(palette, addSvastica=false) {
+  function createBlockWallTexture(palette, addSvas=false) {
     var xxx = createPixelPBRTexture(128, function(d, b, r, s) {
       d.fillStyle = '#17191e';
       d.fillRect(0, 0, s, s);
@@ -1796,7 +2456,7 @@
           r.fillRect(bx, by, bw, bh);
         }
       }
-	  if(addSvastica) svastica(d,b,r,s);
+	  if(addSvas) svas(d,b,r,s);
     });
 	return xxx;
   }
@@ -1807,65 +2467,225 @@
   var grayWallDecorTex = createBlockWallTexture(['#777a7e', '#8c8e91', '#686b70', '#a0a1a2'],true);
   var blueWallDecorTex = createBlockWallTexture(['#08185f', '#102b9a', '#14266f', '#1b3db3'],true);
   
-  var metalWallTex = createPixelPBRTexture(128, function(d, b, r, s) {
-    d.fillStyle = '#38434a';
+  
+var metalWallTex = createPixelPBRTexture(128, function(d, b, r, s) {
+    d.fillStyle = '#303a40';
     d.fillRect(0, 0, s, s);
+
     b.fillStyle = '#555555';
     b.fillRect(0, 0, s, s);
-    r.fillStyle = '#666666';
+
+    r.fillStyle = '#777777';
     r.fillRect(0, 0, s, s);
-    for (var y = 0; y < s; y += 32) {
-      for (var x = 0; x < s; x += 32) {
-        d.fillStyle = '#657078';
-        d.fillRect(x + 2, y + 2, 28, 28);
-        d.fillStyle = '#aab7bd';
-        d.fillRect(x + 4, y + 4, 24, 2);
-        d.fillStyle = '#242c32';
-        d.fillRect(x + 4, y + 26, 24, 2);
-        d.fillStyle = '#111820';
-        for (var bolt = 0; bolt < 4; bolt++) {
-          var bx = x + (bolt % 2 ? 25 : 5);
-          var by = y + (bolt < 2 ? 5 : 25);
-          d.fillRect(bx, by, 3, 3);
-          b.fillRect(bx, by, 3, 3);
+
+    // Griglia dei pannelli
+    var cols = 3;
+    var rows = 3;
+    var panelW = s / cols;
+    var panelH = s / rows;
+
+    for (var row = 0; row < rows; row++) {
+        for (var col = 0; col < cols; col++) {
+            var seed = hash2(col + 17, row + 31);
+            var x = col * panelW;
+            var y = row * panelH;
+
+            var shade = Math.floor(seed * 10);
+
+            // Bordo e giunzione del pannello
+            d.fillStyle = '#11191e';
+            d.fillRect(x, y, panelW, panelH);
+
+            // Corpo metallico
+            var tone = 76 + shade;
+            d.fillStyle = 'rgb(' + tone + ',' +
+                (tone + 8) + ',' + (tone + 13) + ')';
+            d.fillRect(x + 3, y + 3, panelW - 6, panelH - 6);
+
+            // Bordo superiore illuminato
+            d.fillStyle = '#829099';
+            d.fillRect(x + 4, y + 4, panelW - 8, 2);
+
+            d.fillStyle = '#58666e';
+            d.fillRect(x + 4, y + 6, panelW - 8, 1);
+
+            // Bordo inferiore in ombra
+            d.fillStyle = '#1c252b';
+            d.fillRect(x + 4, y + panelH - 5, panelW - 8, 2);
+
+            // Normal map pannello
+            b.fillStyle = '#b0b0b0';
+            b.fillRect(x + 3, y + 3, panelW - 6, panelH - 6);
+
+            b.fillStyle = '#d0d0d0';
+            b.fillRect(x + 4, y + 4, panelW - 8, 2);
+
+            b.fillStyle = '#505050';
+            b.fillRect(x + 4, y + panelH - 5, panelW - 8, 2);
+
+            // Rivetti ai quattro angoli
+            var rivets = [
+                [x + 7, y + 7],
+                [x + panelW - 10, y + 7],
+                [x + 7, y + panelH - 10],
+                [x + panelW - 10, y + panelH - 10]
+            ];
+
+            for (var i = 0; i < rivets.length; i++) {
+                var rx = rivets[i][0];
+                var ry = rivets[i][1];
+
+                // Ombra del rivetto
+                d.fillStyle = '#10171b';
+                d.fillRect(rx - 1, ry - 1, 5, 5);
+
+                // Corpo
+                d.fillStyle = '#89969d';
+                d.fillRect(rx, ry, 3, 3);
+
+                // Riflesso
+                d.fillStyle = '#c1cbd0';
+                d.fillRect(rx, ry, 2, 1);
+
+                // Incavo centrale
+                d.fillStyle = '#39454b';
+                d.fillRect(rx + 1, ry + 1, 1, 1);
+
+                // Normal rivetto
+                b.fillStyle = '#eeeeee';
+                b.fillRect(rx, ry, 3, 3);
+
+                b.fillStyle = '#444444';
+                b.fillRect(rx + 1, ry + 1, 1, 1);
+
+                // Roughness
+                r.fillStyle = '#999999';
+                r.fillRect(rx, ry, 3, 3);
+            }
+
+            // Leggere variazioni di usura
+            d.fillStyle = 'rgba(15, 22, 27, 0.18)';
+            d.fillRect(x + 12, y + 15, panelW - 24, 1);
+
+            r.fillStyle = '#a0a0a0';
+            r.fillRect(x + 12, y + 15, panelW - 24, 1);
+
+            // Superficie metallica satinata
+            r.fillStyle = '#888888';
+            r.fillRect(x + 4, y + 8, panelW - 8, panelH - 16);
         }
-        b.fillStyle = '#c0c0c0';
-        b.fillRect(x + 4, y + 4, 24, 20);
-        r.fillStyle = '#777777';
-        r.fillRect(x + 2, y + 2, 28, 28);
-      }
     }
-  });
+});
+
 
   var metalWallDecorTex = createPixelPBRTexture(128, function(d, b, r, s) {
-    d.fillStyle = '#38434a';
+   d.fillStyle = '#303a40';
     d.fillRect(0, 0, s, s);
+
     b.fillStyle = '#555555';
     b.fillRect(0, 0, s, s);
-    r.fillStyle = '#666666';
+
+    r.fillStyle = '#777777';
     r.fillRect(0, 0, s, s);
-    for (var y = 0; y < s; y += 32) {
-      for (var x = 0; x < s; x += 32) {
-        d.fillStyle = '#657078';
-        d.fillRect(x + 2, y + 2, 28, 28);
-        d.fillStyle = '#aab7bd';
-        d.fillRect(x + 4, y + 4, 24, 2);
-        d.fillStyle = '#242c32';
-        d.fillRect(x + 4, y + 26, 24, 2);
-        d.fillStyle = '#111820';
-        for (var bolt = 0; bolt < 4; bolt++) {
-          var bx = x + (bolt % 2 ? 25 : 5);
-          var by = y + (bolt < 2 ? 5 : 25);
-          d.fillRect(bx, by, 3, 3);
-          b.fillRect(bx, by, 3, 3);
+
+    // Griglia dei pannelli
+    var cols = 3;
+    var rows = 3;
+    var panelW = s / cols;
+    var panelH = s / rows;
+
+    for (var row = 0; row < rows; row++) {
+        for (var col = 0; col < cols; col++) {
+            var seed = hash2(col + 17, row + 31);
+            var x = col * panelW;
+            var y = row * panelH;
+
+            var shade = Math.floor(seed * 10);
+
+            // Bordo e giunzione del pannello
+            d.fillStyle = '#11191e';
+            d.fillRect(x, y, panelW, panelH);
+
+            // Corpo metallico
+            var tone = 76 + shade;
+            d.fillStyle = 'rgb(' + tone + ',' +
+                (tone + 8) + ',' + (tone + 13) + ')';
+            d.fillRect(x + 3, y + 3, panelW - 6, panelH - 6);
+
+            // Bordo superiore illuminato
+            d.fillStyle = '#829099';
+            d.fillRect(x + 4, y + 4, panelW - 8, 2);
+
+            d.fillStyle = '#58666e';
+            d.fillRect(x + 4, y + 6, panelW - 8, 1);
+
+            // Bordo inferiore in ombra
+            d.fillStyle = '#1c252b';
+            d.fillRect(x + 4, y + panelH - 5, panelW - 8, 2);
+
+            // Normal map pannello
+            b.fillStyle = '#b0b0b0';
+            b.fillRect(x + 3, y + 3, panelW - 6, panelH - 6);
+
+            b.fillStyle = '#d0d0d0';
+            b.fillRect(x + 4, y + 4, panelW - 8, 2);
+
+            b.fillStyle = '#505050';
+            b.fillRect(x + 4, y + panelH - 5, panelW - 8, 2);
+
+            // Rivetti ai quattro angoli
+            var rivets = [
+                [x + 7, y + 7],
+                [x + panelW - 10, y + 7],
+                [x + 7, y + panelH - 10],
+                [x + panelW - 10, y + panelH - 10]
+            ];
+
+            for (var i = 0; i < rivets.length; i++) {
+                var rx = rivets[i][0];
+                var ry = rivets[i][1];
+
+                // Ombra del rivetto
+                d.fillStyle = '#10171b';
+                d.fillRect(rx - 1, ry - 1, 5, 5);
+
+                // Corpo
+                d.fillStyle = '#89969d';
+                d.fillRect(rx, ry, 3, 3);
+
+                // Riflesso
+                d.fillStyle = '#c1cbd0';
+                d.fillRect(rx, ry, 2, 1);
+
+                // Incavo centrale
+                d.fillStyle = '#39454b';
+                d.fillRect(rx + 1, ry + 1, 1, 1);
+
+                // Normal rivetto
+                b.fillStyle = '#eeeeee';
+                b.fillRect(rx, ry, 3, 3);
+
+                b.fillStyle = '#444444';
+                b.fillRect(rx + 1, ry + 1, 1, 1);
+
+                // Roughness
+                r.fillStyle = '#999999';
+                r.fillRect(rx, ry, 3, 3);
+            }
+
+            // Leggere variazioni di usura
+            d.fillStyle = 'rgba(15, 22, 27, 0.18)';
+            d.fillRect(x + 12, y + 15, panelW - 24, 1);
+
+            r.fillStyle = '#a0a0a0';
+            r.fillRect(x + 12, y + 15, panelW - 24, 1);
+
+            // Superficie metallica satinata
+            r.fillStyle = '#888888';
+            r.fillRect(x + 4, y + 8, panelW - 8, panelH - 16);
         }
-        b.fillStyle = '#c0c0c0';
-        b.fillRect(x + 4, y + 4, 24, 20);
-        r.fillStyle = '#777777';
-        r.fillRect(x + 2, y + 2, 28, 28);
-      }
     }
-	svastica(d,b,r,s);
+	svas(d,b,r,s);
   });
 
   /* ============================================================================
@@ -1906,7 +2726,6 @@
     roughness: 0.65,
     metalness: 0.08
   });
-
   
   var matWood = new THREE.MeshStandardMaterial({
     map: woodTex.map,
@@ -1952,7 +2771,7 @@
     roughnessMap: metalWallDecorTex.roughnessMap, roughness: 0.42, metalness: 0.62
   });
 
-    var matRock = new THREE.MeshStandardMaterial({
+  var matRock = new THREE.MeshStandardMaterial({
     map: rockTex.map,
     bumpMap: rockTex.bumpMap,
     bumpScale: 0.09,
@@ -1975,6 +2794,24 @@
     bumpMap: mossWallTex.bumpMap,
     bumpScale: 0.07,
     roughnessMap: mossWallTex.roughnessMap,
+    roughness: 0.74,
+    metalness: 0.06
+  });
+  
+  var matBigStone = new THREE.MeshStandardMaterial({
+    map: bigStoneWallTex.map,
+    bumpMap: bigStoneWallTex.bumpMap,
+    bumpScale: 0.07,
+    roughnessMap: bigStoneWallTex.roughnessMap,
+    roughness: 0.74,
+    metalness: 0.06
+  });
+  
+  var matBigStoneDecor = new THREE.MeshStandardMaterial({
+    map: bigStoneWallTexDecor.map,
+    bumpMap: bigStoneWallTexDecor.bumpMap,
+    bumpScale: 0.07,
+    roughnessMap: bigStoneWallTexDecor.roughnessMap,
     roughness: 0.74,
     metalness: 0.06
   });
@@ -2070,7 +2907,7 @@
 
   var decalTexture = new THREE.CanvasTexture(decalTexCanvas);
   var decalGeo = new THREE.PlaneGeometry(0.28, 0.28);
-function spawnWallDecal(wx, wy, wz, nx, nz, targetDoor) {
+  function spawnWallDecal(wx, wy, wz, nx, nz, targetDoor) {
     var mat = new THREE.MeshBasicMaterial({
       map: decalTexture,
       transparent: true,
@@ -2199,28 +3036,28 @@ function spawnWallDecal(wx, wy, wz, nx, nz, targetDoor) {
     });
   }
 
-      function isWallCellType(c) {
+  function isWallCellType(c) {
     return c === CELL_WALL_STONE || c === CELL_WALL_BRICK || c === CELL_WALL_WOOD ||
            c === CELL_WALL_ROCK || c === CELL_WALL_MOSS || c === CELL_WALL_GRAY ||
            c === CELL_WALL_BLUE || c === CELL_WALL_METAL ||
            c === CELL_WALL_WOOD_DECOR || c === CELL_WALL_GRAY_DECOR || c === CELL_WALL_BLUE_DECOR ||
            c === CELL_WALL_METAL_DECOR || c === CELL_WALL_STONE_DECOR || c === CELL_WALL_BRICK_DECOR ||
            c === CELL_WALL_WHITE_ROCK || c === CELL_WALL_WHITE_CAGE || c === CELL_WALL_GRAY_CAGE ||
-           c === CELL_WALL_BLUE_CAGE || c === CELL_WALL_METAL_CAGE;
+           c === CELL_WALL_BLUE_CAGE || c === CELL_WALL_METAL_CAGE || c === CELL_WALL_BIG_STONE || c === CELL_WALL_BIG_STONE_DECOR || c === CELL_WALL_BIG_STONE_CAGE;
   }
   
   function isDecorWallCellType(c) {
-  return c === CELL_WALL_WOOD_DECOR || c === CELL_WALL_GRAY_DECOR ||
+    return c === CELL_WALL_WOOD_DECOR || c === CELL_WALL_GRAY_DECOR ||
          c === CELL_WALL_BLUE_DECOR || c === CELL_WALL_METAL_DECOR ||
-         c === CELL_WALL_STONE_DECOR || c === CELL_WALL_BRICK_DECOR;
-}
+         c === CELL_WALL_STONE_DECOR || c === CELL_WALL_BRICK_DECOR || c === CELL_WALL_BIG_STONE_DECOR;
+  }
 
-function isAdjacentToDecor(gx, gz) {
-  return isDecorWallCellType(getCell(gx + 1, gz)) ||
+  function isAdjacentToDecor(gx, gz) {
+    return isDecorWallCellType(getCell(gx + 1, gz)) ||
          isDecorWallCellType(getCell(gx - 1, gz)) ||
          isDecorWallCellType(getCell(gx, gz + 1)) ||
          isDecorWallCellType(getCell(gx, gz - 1));
-}
+  }
 
   function gridKey(gx, gz) {
     return gx + ',' + gz;
@@ -2288,6 +3125,7 @@ function isAdjacentToDecor(gx, gz) {
     else if (effectiveType === CELL_WALL_GRAY_CAGE) effectiveType = CELL_WALL_GRAY;
     else if (effectiveType === CELL_WALL_BLUE_CAGE) effectiveType = CELL_WALL_BLUE;
     else if (effectiveType === CELL_WALL_METAL_CAGE) effectiveType = CELL_WALL_METAL;
+	else if (effectiveType === CELL_WALL_BIG_STONE_CAGE) effectiveType = CELL_WALL_BIG_STONE;
 
     var mat = matStone;
 
@@ -2296,6 +3134,8 @@ function isAdjacentToDecor(gx, gz) {
     else if (effectiveType === CELL_WALL_WOOD_DECOR) mat = matWoodDecor;
     else if (effectiveType === CELL_WALL_ROCK) mat = matRock;
     else if (effectiveType === CELL_WALL_MOSS) mat = matMoss;
+	else if (effectiveType === CELL_WALL_BIG_STONE) mat = matBigStone;
+	else if (effectiveType === CELL_WALL_BIG_STONE_DECOR) mat = matBigStoneDecor;
     else if (effectiveType === CELL_WALL_GRAY) mat = matGrayWall;
     else if (effectiveType === CELL_WALL_BLUE) mat = matBlueWall;
     else if (effectiveType === CELL_WALL_METAL) mat = matMetalWall;
@@ -2303,8 +3143,8 @@ function isAdjacentToDecor(gx, gz) {
     else if (effectiveType === CELL_WALL_BLUE_DECOR) mat = matBlueWallDecor;
     else if (effectiveType === CELL_WALL_METAL_DECOR) mat = matMetalWallDecor;
     else if (effectiveType === CELL_WALL_BRICK_DECOR) mat = matBrickDecor;
-        else if (effectiveType === CELL_WALL_STONE_DECOR) mat = matStoneDecor;
-        else if (effectiveType === CELL_WALL_WHITE_ROCK) mat = matWhiteRock;
+    else if (effectiveType === CELL_WALL_STONE_DECOR) mat = matStoneDecor;
+    else if (effectiveType === CELL_WALL_WHITE_ROCK) mat = matWhiteRock;
 
 
 
@@ -2834,11 +3674,9 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
 
   // Scava una stanza rettangolare sigillata su tutti i 4 lati + angoli, aggiunge luci, guardie, cani e porte
   function carveRoom(minX, maxX, minZ, maxZ, wallTheme, entryDoorX, entryDoorZ, spawnGuardsCount, spawnDogsCount) {
-        state.roomsGenerated++;
+    state.roomsGenerated++;
 
-    // Ogni stanza usa il tema principale e al massimo un tema d'accento.
-    var accentTheme = Math.random() < 0.00000005 ? wallThemes[Math.floor(Math.random() * wallThemes.length)] : wallTheme;
-
+    // Ogni stanza usa il tema principale e basta!    
     for (var x = minX; x <= maxX; x++) {
       for (var z = minZ; z <= maxZ; z++) {
         if (x === entryDoorX && z === entryDoorZ) {
@@ -2848,9 +3686,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
         if (isPerimeter) {
 															   
           if (getCell(x, z) === CELL_VOID) {
-            // Mantiene una sola texture d'accento oltre al tema principale.
-            var modVal = Math.abs(x * 3 + z * 5) % 5;
-            var cellWall = /*(modVal === 0) ? accentTheme : */wallTheme;
+            var cellWall = wallTheme;
             var isCenterWall = ((x === minX || x === maxX) && z === Math.round((minZ + maxZ) * 0.5)) ||
               ((z === minZ || z === maxZ) && x === Math.round((minX + maxX) * 0.5));
             if (cellWall === CELL_WALL_WOOD && isCenterWall) cellWall = CELL_WALL_WOOD_DECOR;
@@ -2859,6 +3695,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
 			if (cellWall === CELL_WALL_BLUE && isCenterWall) cellWall = CELL_WALL_BLUE_DECOR;
 			if (cellWall === CELL_WALL_STONE && isCenterWall) cellWall = CELL_WALL_STONE_DECOR;
 			if (cellWall === CELL_WALL_BRICK && isCenterWall) cellWall = CELL_WALL_BRICK_DECOR;
+			if (cellWall === CELL_WALL_BIG_STONE && isCenterWall) cellWall = CELL_WALL_BIG_STONE_DECOR;
             setCell(x, z, cellWall);
           }
         } else {
@@ -2937,6 +3774,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
         if (type === CELL_WALL_GRAY) return CELL_WALL_GRAY_CAGE;
         if (type === CELL_WALL_BLUE) return CELL_WALL_BLUE_CAGE;
         if (type === CELL_WALL_METAL) return CELL_WALL_METAL_CAGE;
+		if (type === CELL_WALL_BIG_STONE) return CELL_WALL_BIG_STONE_CAGE;
         return 0;
       }
       function considerCageRun(gx, gz, stepX, stepZ, inwardX, inwardZ) {
@@ -2996,7 +3834,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
     for (var wxi = minX; wxi <= maxX; wxi++) {
       for (var wzi = minZ; wzi <= maxZ; wzi++) {
         var decorCell = getCell(wxi, wzi);
-        if (![CELL_WALL_WOOD_DECOR, CELL_WALL_GRAY_DECOR, CELL_WALL_BLUE_DECOR, CELL_WALL_METAL_DECOR, CELL_WALL_STONE_DECOR, CELL_WALL_BRICK_DECOR].includes(decorCell)) continue;
+        if (!decorThemes.includes(decorCell)) continue;
         var inwardX = 0, inwardZ = 0;
         if (wxi === minX) inwardX = 1; else if (wxi === maxX) inwardX = -1;
         else if (wzi === minZ) inwardZ = 1; else if (wzi === maxZ) inwardZ = -1;
@@ -3896,7 +4734,8 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
     return hGroup;
   }
 
-  // --- ARMA 1: PISTOLA MAUSER C96 ANNI '30 IMPUGNATA CON 2 MANI ---
+  // --- ARMA 1: PISTOLA MAUSER C96 ANNI '30 IMPUGNATA CON 1 MANO ---
+  /*
   var mauserGroup = new THREE.Group();
 						
   var mBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.28, 10), matBluedSteel);
@@ -3921,18 +4760,163 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
   mGrip.position.set(0, -0.055, 0.055);
   mauserGroup.add(mGrip);
 
-  // Mano destra sull'impugnatura + mano sinistra di supporto sotto/avvolgente
+  // Mano destra sull'impugnatura
   var mRightHand = createFirstPersonHand(false);
   mRightHand.position.set(0.01, -0.065, 0.065);
   mRightHand.rotation.set(0.35, -0.15, 0);
   mauserGroup.add(mRightHand);
 
-
   mauserGroup.position.set(0.18, -0.22, -0.40);
   mauserGroup.rotation.y = 0.12;
   weaponHolder.add(mauserGroup);
+  */
+  // --- ARMA 1: PISTOLA MAUSER C96 ANNI '30 DETTAGLIATA (IMPUGNATA CON 1 MANO) ---
+// --- ARMA 1: PISTOLA MAUSER C96 ANNI '30 DETTAGLIATA (IMPUGNATA CON 1 MANO) ---
+var mauserGroup = new THREE.Group();
 
-  // --- ARMA 2: SHOTGUN A CANNE MOZZE A POMPA (2 MANI + RICARICA LENTA) ---
+// 1. CANNA (Camera ottagonale + canna conica + volata)
+var mChamber = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.025, 0.07, 8), matBluedSteel);
+mChamber.rotation.x = Math.PI / 2;
+mChamber.rotation.z = Math.PI / 8; // Allinea i lati piatti dell'ottagono
+mChamber.position.set(0, 0.042, -0.135);
+mauserGroup.add(mChamber);
+
+var mBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.019, 0.21, 14), matBluedSteel);
+mBarrel.rotation.x = Math.PI / 2;
+mBarrel.position.set(0, 0.042, -0.27);
+mauserGroup.add(mBarrel);
+
+// Foro interno nero della canna (per realismo se si inclina l'arma)
+var mBore = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.01, 10), matDarkIron);
+mBore.rotation.x = Math.PI / 2;
+mBore.position.set(0, 0.042, -0.372);
+mauserGroup.add(mBore);
+
+// 2. MIRINI (Mirino anteriore su rampa + Alzo tangente posteriore tipico C96)
+var mSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.01, 0.028), matBluedSteel);
+mSightBase.position.set(0, 0.056, -0.355);
+mauserGroup.add(mSightBase);
+
+var mSightBlade = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.014, 0.012), matDarkIron);
+mSightBlade.position.set(0, 0.065, -0.36);
+mauserGroup.add(mSightBlade);
+
+// Alzo tangente (Rear sight) ben visibile in prima persona
+var mRearSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.014, 0.048), matDarkIron);
+mRearSightBase.position.set(0, 0.064, -0.13);
+mauserGroup.add(mRearSightBase);
+
+var mRearSightSlider = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.008, 0.014), matBluedSteel);
+mRearSightSlider.position.set(0, 0.072, -0.125);
+mauserGroup.add(mRearSightSlider);
+
+// 3. CASTELLO (RECEIVER) & OTTURATORE (BOLT)
+var mUpperReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.034, 0.19), matBluedSteel);
+mUpperReceiver.position.set(0, 0.042, -0.01);
+mauserGroup.add(mUpperReceiver);
+
+// Finestra di espulsione superiore (incavo scuro)
+var mEjectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.006, 0.055), matDarkIron);
+mEjectionPort.position.set(0, 0.058, -0.05);
+mauserGroup.add(mEjectionPort);
+
+// Parte inferiore del telaio
+var mLowerFrame = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.028, 0.14), matBluedSteel);
+mLowerFrame.position.set(0, 0.014, 0.005);
+mauserGroup.add(mLowerFrame);
+
+// Otturatore posteriore cilindrico + alette zigrinate per armare
+var mBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.06, 12), matDarkIron);
+mBolt.rotation.x = Math.PI / 2;
+mBolt.position.set(0, 0.046, 0.075);
+mauserGroup.add(mBolt);
+
+var mBoltEars = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.014, 0.014), matDarkIron);
+mBoltEars.position.set(0, 0.046, 0.095);
+mauserGroup.add(mBoltEars);
+
+// Cane esterno ad anello (Hammer) - fondamentale in visuale FPS!
+var mHammer = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.004, 8, 14), matDarkIron);
+mHammer.rotation.y = Math.PI / 2;
+mHammer.position.set(0, 0.032, 0.095);
+mauserGroup.add(mHammer);
+
+// 4. CARICATORE FISSO FRONTALE INCLINATO (Box Magazine)
+var mMag = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.068, 0.064), matBluedSteel);
+mMag.rotation.x = -0.14; // Leggera inclinazione in avanti tipica della Mauser
+mMag.position.set(0, -0.024, -0.062);
+mauserGroup.add(mMag);
+
+// Pannelli ribassati laterali del caricatore e fondello
+var mMagSide = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.046, 0.044), matDarkIron);
+mMagSide.rotation.x = -0.14;
+mMagSide.position.set(0, -0.022, -0.062);
+mauserGroup.add(mMagSide);
+
+var mMagFloor = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.008, 0.068), matDarkIron);
+mMagFloor.rotation.x = -0.14;
+mMagFloor.position.set(0, -0.058, -0.057);
+mauserGroup.add(mMagFloor);
+
+// 5. PONTICELLO E GRILLETTO
+var mTriggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.004, 8, 16), matBluedSteel);
+mTriggerGuard.rotation.y = Math.PI / 2;
+mTriggerGuard.scale.set(1.2, 0.9, 1);
+mTriggerGuard.position.set(0, -0.012, 0.002);
+mauserGroup.add(mTriggerGuard);
+
+var mTrigger = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.018, 0.008), matDarkIron);
+mTrigger.rotation.x = 0.3;
+mTrigger.position.set(0, -0.008, 0.005);
+mauserGroup.add(mTrigger);
+
+// 6. IMPUGNATURA "BROOMHANDLE" IN NOCE CON SCANALATURE
+var mGripGroup = new THREE.Group();
+mGripGroup.position.set(0, -0.052, 0.062);
+mGripGroup.rotation.x = 0.36;
+
+// Corpo svasato in legno
+var mGripWood = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.031, 0.135, 14), matWalnutWood);
+mGripWood.scale.set(0.82, 1, 1.15); // Ovale ergonomico invece che tondo perfetto
+mGripGroup.add(mGripWood);
+
+// Scanalature orizzontali tipiche delle guancette C96
+for (var i = -3; i <= 3; i++) {
+  var groove = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.003, 14), matDarkIron);
+  groove.scale.set(0.84, 1, 1.17);
+  groove.position.y = i * 0.013;
+  mGripGroup.add(groove);
+}
+
+// Fondello metallico e anello per il laccetto (Lanyard ring)
+var mPommel = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.032, 0.012, 14), matDarkIron);
+mPommel.scale.set(0.83, 1, 1.16);
+mPommel.position.y = -0.07;
+mGripGroup.add(mPommel);
+
+var mLanyardRing = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0025, 6, 12), matDarkIron);
+mLanyardRing.position.set(0, -0.082, 0);
+mGripGroup.add(mLanyardRing);
+
+mauserGroup.add(mGripGroup);
+
+// Mano destra sull'impugnatura
+var mRightHand = createFirstPersonHand(false);
+mRightHand.position.set(0.01, -0.065, 0.065);
+mRightHand.rotation.set(0.35, -0.15, 0);
+mauserGroup.add(mRightHand);
+
+// Posizionamento in soggettiva
+mauserGroup.position.set(0.18, -0.22, -0.40);
+mauserGroup.rotation.y = 0.12;
+weaponHolder.add(mauserGroup);  
+  
+  
+  
+  
+
+  // --- ARMA 2: SHOTGUN A CANNE MOZZE A POMPA (1 MANI + RICARICA LENTA) ---
+  /*
   var shotgunGroup = new THREE.Group();
 															
   var sgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.028, 0.44, 12), matDarkIron);
@@ -3972,8 +4956,164 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
   shotgunGroup.rotation.y = 0.14;
   shotgunGroup.visible = false;
   weaponHolder.add(shotgunGroup);
+  */
+  // --- ARMA 2: SHOTGUN A CANNE MOZZE A POMPA ANNI '30 DETTAGLIATO ---
+var shotgunGroup = new THREE.Group();
 
-  // --- ARMA 3: MITRAGLIATORE VINTAGE IMPUGNATO CON 2 MANI ---
+// 1. CANNA E TUBO SERBATOIO (Barrel & Magazine Tube)
+var sgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.46, 16), matDarkIron);
+sgBarrel.rotation.x = Math.PI / 2;
+sgBarrel.position.set(0, 0.046, -0.24);
+shotgunGroup.add(sgBarrel);
+
+// Foro interno nero della volata (fondamentale su un calibro 12!)
+var sgBore = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.015, 14), matBluedSteel);
+sgBore.rotation.x = Math.PI / 2;
+sgBore.position.set(0, 0.046, -0.468);
+shotgunGroup.add(sgBore);
+
+// Mirino anteriore a perla d'ottone/acciaio (Bead sight)
+var sgBeadBase = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.006, 0.014), matDarkIron);
+sgBeadBase.position.set(0, 0.071, -0.445);
+shotgunGroup.add(sgBeadBase);
+
+var sgBead = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 8, 8), matBluedSteel);
+sgBead.position.set(0, 0.076, -0.445);
+shotgunGroup.add(sgBead);
+
+// Tubo serbatoio inferiore (Magazine tube)
+var sgTube = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.41, 14), matBluedSteel);
+sgTube.rotation.x = Math.PI / 2;
+sgTube.position.set(0, 0.006, -0.215);
+shotgunGroup.add(sgTube);
+
+// Tappo frontale zigrinato del tubo serbatoio
+var sgTubeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.022, 14), matDarkIron);
+sgTubeCap.rotation.x = Math.PI / 2;
+sgTubeCap.position.set(0, 0.006, -0.422);
+shotgunGroup.add(sgTubeCap);
+
+// Fascetta metallica di supporto (Barrel clamp)
+var sgClamp = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.068, 0.018), matDarkIron);
+sgClamp.position.set(0, 0.026, -0.39);
+shotgunGroup.add(sgClamp);
+
+// 2. GRUPPO POMPA SCORREVOLE (sgPumpAssembly - pronto per animazione su Z)
+var sgPumpAssembly = new THREE.Group();
+
+// Astina in legno di noce sagomata (Forend)
+var sgPump = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.175, 16), matWalnutWood);
+sgPump.rotation.x = Math.PI / 2;
+sgPump.scale.set(0.92, 1, 1.08);
+sgPump.position.set(0, 0.004, -0.245);
+sgPumpAssembly.add(sgPump);
+
+// Anelli metallici alle estremità della pompa (Forend caps)
+var sgPumpCapFront = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.012, 16), matDarkIron);
+sgPumpCapFront.rotation.x = Math.PI / 2;
+sgPumpCapFront.scale.set(0.92, 1, 1.08);
+sgPumpCapFront.position.set(0, 0.004, -0.335);
+sgPumpAssembly.add(sgPumpCapFront);
+
+var sgPumpCapRear = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 16), matDarkIron);
+sgPumpCapRear.rotation.x = Math.PI / 2;
+sgPumpCapRear.scale.set(0.92, 1, 1.08);
+sgPumpCapRear.position.set(0, 0.004, -0.155);
+sgPumpAssembly.add(sgPumpCapRear);
+
+// Scanalature antiscivolo sul legno della pompa
+for (var j = -4; j <= 4; j++) {
+  var sgGroove = new THREE.Mesh(new THREE.CylinderGeometry(0.0345, 0.0345, 0.004, 16), matDarkIron);
+  sgGroove.rotation.x = Math.PI / 2;
+  sgGroove.scale.set(0.92, 1, 1.08);
+  sgGroove.position.set(0, 0.004, -0.245 + (j * 0.015));
+  sgPumpAssembly.add(sgGroove);
+}
+
+// Asta di armamento (Action bar) che entra nel castello
+var sgActionBar = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.01, 0.16), matDarkIron);
+sgActionBar.position.set(-0.028, 0.012, -0.11);
+sgPumpAssembly.add(sgActionBar);
+
+shotgunGroup.add(sgPumpAssembly);
+
+// 3. CASTELLO (RECEIVER) CON DORSO ARROTONDATO E FINESTRA D'ESPULSIONE
+var sgReceiverMain = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.068, 0.21), matBluedSteel);
+sgReceiverMain.position.set(0, 0.024, 0.02);
+shotgunGroup.add(sgReceiverMain);
+
+// Dorso superiore arrotondato del castello (molto visibile in prima persona)
+var sgReceiverTop = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.21, 14), matBluedSteel);
+sgReceiverTop.rotation.x = Math.PI / 2;
+sgReceiverTop.scale.set(1, 1, 0.55);
+sgReceiverTop.position.set(0, 0.058, 0.02);
+shotgunGroup.add(sgReceiverTop);
+
+// Finestra d'espulsione laterale destra + otturatore cromato/scuro visibile
+var sgEjectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.026, 0.075), matDarkIron);
+sgEjectionPort.position.set(0.028, 0.036, -0.015);
+shotgunGroup.add(sgEjectionPort);
+
+// Cane esterno tipo Winchester 1897 (opzionale ma d'effetto anni '30)
+var sgHammer = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.022, 0.018), matDarkIron);
+sgHammer.rotation.x = -0.35;
+sgHammer.position.set(0, 0.064, 0.115);
+shotgunGroup.add(sgHammer);
+
+// Ponticello e grilletto
+var sgTriggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0045, 8, 16), matDarkIron);
+sgTriggerGuard.rotation.y = Math.PI / 2;
+sgTriggerGuard.scale.set(1.3, 0.85, 1);
+sgTriggerGuard.position.set(0, -0.018, 0.065);
+shotgunGroup.add(sgTriggerGuard);
+
+var sgTrigger = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.02, 0.008), matDarkIron);
+sgTrigger.rotation.x = 0.25;
+sgTrigger.position.set(0, -0.014, 0.068);
+shotgunGroup.add(sgTrigger);
+
+// 4. IMPUGNATURA / CALCIO MOZZO (Sawed-off Stock / Raptor Grip)
+var sgStockGroup = new THREE.Group();
+sgStockGroup.position.set(0, 0.01, 0.12);
+
+// Collo dell'impugnatura (Wrist)
+var sgWrist = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.029, 0.11, 12), matWalnutWood);
+sgWrist.rotation.x = Math.PI / 2 + 0.38;
+sgWrist.scale.set(0.85, 1, 1.15);
+sgWrist.position.set(0, -0.022, 0.045);
+sgStockGroup.add(sgWrist);
+
+// Corpo del calcio mozzo inclinato e svasato
+var sgStockBody = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.038, 0.15, 12), matWalnutWood);
+sgStockBody.rotation.x = Math.PI / 2 + 0.42;
+sgStockBody.scale.set(0.8, 1, 1.35);
+sgStockBody.position.set(0, -0.065, 0.145);
+sgStockGroup.add(sgStockBody);
+
+// Fondello tagliato (Buttplate in ferro grezzo)
+var sgButtCap = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.01, 12), matDarkIron);
+sgButtCap.rotation.x = Math.PI / 2 + 0.42;
+sgButtCap.scale.set(0.8, 1, 1.35);
+sgButtCap.position.set(0, -0.095, 0.212);
+sgStockGroup.add(sgButtCap);
+
+shotgunGroup.add(sgStockGroup);
+
+// 5. MANO DESTRA SULL'IMPUGNATURA
+var sgRightHand = createFirstPersonHand(false);
+sgRightHand.position.set(0.025, -0.055, 0.06);
+sgRightHand.rotation.set(0.25, -0.25, 0);
+shotgunGroup.add(sgRightHand);
+
+// Posizionamento generale in soggettiva
+shotgunGroup.position.set(0.20, -0.24, -0.40);
+shotgunGroup.rotation.y = 0.14;
+shotgunGroup.visible = false;
+weaponHolder.add(shotgunGroup);
+  
+
+  // --- ARMA 3: MITRAGLIATORE VINTAGE ---
+  /*
   var smgGroup = new THREE.Group();
 												 
   var smgShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.34, 12), matDarkIron);
@@ -4024,6 +5164,519 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
   smgGroup.rotation.y = 0.14;
   smgGroup.visible = false;
   weaponHolder.add(smgGroup);
+  */
+// --- ARMA 3: MITRAGLIATORE ANNI '30 DETTAGLIATO (STILE THOMPSON / MAB 38) ---
+var smgGroup = new THREE.Group();
+
+// 1. CANNA, MANICOTTO TRAFORATO E COMPENSATORE IN VOLATA
+var smgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.48, 14), matBluedSteel);
+smgBarrel.rotation.x = Math.PI / 2;
+smgBarrel.position.set(0, 0.044, -0.27);
+smgGroup.add(smgBarrel);
+
+// Foro interno della volata
+var smgBore = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.015, 12), matDarkIron);
+smgBore.rotation.x = Math.PI / 2;
+smgBore.position.set(0, 0.044, -0.508);
+smgGroup.add(smgBore);
+
+// Compensatore Cutts (freno di bocca tipico anni '30)
+var smgCompensator = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.055, 14), matDarkIron);
+smgCompensator.rotation.x = Math.PI / 2;
+smgCompensator.position.set(0, 0.044, -0.475);
+smgGroup.add(smgCompensator);
+
+// Fessure superiori del compensatore
+for (var c = 0; c < 3; c++) {
+  var compSlot = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.006, 0.008), matBluedSteel);
+  compSlot.position.set(0, 0.06, -0.46 - (c * 0.013));
+  smgGroup.add(compSlot);
+}
+
+// Manicotto di raffreddamento (Shroud) con anelli di rinforzo e fori
+var smgShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.031, 0.27, 16), matDarkIron);
+smgShroud.rotation.x = Math.PI / 2;
+smgShroud.position.set(0, 0.044, -0.245);
+smgGroup.add(smgShroud);
+
+// Anelli frontale e posteriore del manicotto + anelli di raffreddamento
+var smgShroudFront = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.016, 16), matBluedSteel);
+smgShroudFront.rotation.x = Math.PI / 2;
+smgShroudFront.position.set(0, 0.044, -0.375);
+smgGroup.add(smgShroudFront);
+
+// Fori scuri simulati lungo il manicotto (effetto traforato a basso costo)
+for (var h = 0; h < 5; h++) {
+  var ventHole = new THREE.Mesh(new THREE.CylinderGeometry(0.0305, 0.0305, 0.018, 14), matBluedSteel);
+  ventHole.rotation.x = Math.PI / 2;
+  ventHole.position.set(0, 0.044, -0.15 - (h * 0.045));
+  smgGroup.add(ventHole);
+}
+
+// 2. MIRINI (Mirino anteriore protetto in ottone + Tacca posteriore a L)
+var smgSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.014, 0.024), matDarkIron);
+smgSightBase.position.set(0, 0.064, -0.475);
+smgGroup.add(smgSightBase);
+
+var smgSight = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.016, 0.012), matBrass);
+smgSight.position.set(0, 0.075, -0.475);
+smgGroup.add(smgSight);
+
+// Tacca di mira posteriore (Rear sight) in primo piano per la mira FPS
+var smgRearSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.032), matDarkIron);
+smgRearSightBase.position.set(0, 0.078, 0.08);
+smgGroup.add(smgRearSightBase);
+
+var smgRearSightLeft = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.022, 0.024), matBluedSteel);
+smgRearSightLeft.position.set(-0.014, 0.088, 0.082);
+smgGroup.add(smgRearSightLeft);
+
+var smgRearSightRight = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.022, 0.024), matBluedSteel);
+smgRearSightRight.position.set(0.014, 0.088, 0.082);
+smgGroup.add(smgRearSightRight);
+
+// 3. CASTELLO CENTRALE (RECEIVER) CON DORSO CILINDRICO E OTTURATORE
+var smgUpperBody = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.27, 16), matBluedSteel);
+smgUpperBody.rotation.x = Math.PI / 2;
+smgUpperBody.position.set(0, 0.046, -0.01);
+smgGroup.add(smgUpperBody);
+
+var smgLowerBody = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.042, 0.25), matDarkIron);
+smgLowerBody.position.set(0, 0.022, -0.005);
+smgGroup.add(smgLowerBody);
+
+// Finestra d'espulsione destra + cilindro otturatore interno
+var smgEjectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.024, 0.072), matDarkIron);
+smgEjectionPort.position.set(0.027, 0.048, -0.045);
+smgGroup.add(smgEjectionPort);
+
+var smgBoltInner = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.068, 12), matBrass);
+smgBoltInner.rotation.x = Math.PI / 2;
+smgBoltInner.position.set(0.012, 0.048, -0.045);
+smgGroup.add(smgBoltInner);
+
+// Manetta d'armamento (Charging handle) sul lato destro o superiore
+var smgBoltStem = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.026, 8), matDarkIron);
+smgBoltStem.rotation.z = Math.PI / 2;
+smgBoltStem.position.set(0.038, 0.048, -0.02);
+smgGroup.add(smgBoltStem);
+
+var smgBoltKnob = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 10), matBluedSteel);
+smgBoltKnob.position.set(0.052, 0.048, -0.02);
+smgGroup.add(smgBoltKnob);
+
+// Selettore di fuoco (leva laterale in ottone/acciaio)
+var smgSelector = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.012, 0.026), matBrass);
+smgSelector.rotation.x = 0.4;
+smgSelector.position.set(-0.031, 0.02, 0.045);
+smgGroup.add(smgSelector);
+
+// 4. POZZETTO E CARICATORE A STECCA RIGATO (30 COLPI)
+var smgMagWell = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.028, 0.068), matBluedSteel);
+smgMagWell.rotation.x = -0.12;
+smgMagWell.position.set(0, -0.008, -0.095);
+smgGroup.add(smgMagWell);
+
+var smgMag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.21, 0.052), matDarkIron);
+smgMag.rotation.x = -0.12;
+smgMag.position.set(0, -0.115, -0.108);
+smgGroup.add(smgMag);
+
+// Nervature verticali di rinforzo sul caricatore + fondello
+var smgMagRib1 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.19, 0.008), matBluedSteel);
+smgMagRib1.rotation.x = -0.12;
+smgMagRib1.position.set(0, -0.115, -0.096);
+smgGroup.add(smgMagRib1);
+
+var smgMagRib2 = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.19, 0.008), matBluedSteel);
+smgMagRib2.rotation.x = -0.12;
+smgMagRib2.position.set(0, -0.115, -0.118);
+smgGroup.add(smgMagRib2);
+
+var smgMagBase = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.012, 0.058), matBluedSteel);
+smgMagBase.rotation.x = -0.12;
+smgMagBase.position.set(0, -0.22, -0.121);
+smgGroup.add(smgMagBase);
+
+// 5. PONTICELLO, GRILLETTO E IMPUGNATURA ERGONOMICA IN NOCE
+var smgTriggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0045, 8, 16), matDarkIron);
+smgTriggerGuard.rotation.y = Math.PI / 2;
+smgTriggerGuard.scale.set(1.25, 0.85, 1);
+smgTriggerGuard.position.set(0, -0.018, 0.005);
+smgGroup.add(smgTriggerGuard);
+
+var smgTrigger = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.02, 0.008), matDarkIron);
+smgTrigger.rotation.x = 0.28;
+smgTrigger.position.set(0, -0.014, 0.008);
+smgGroup.add(smgTrigger);
+
+// Impugnatura a pistola sagomata con zigrinature
+var smgGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 0.115, 12), matWalnutWood);
+smgGrip.rotation.x = 0.34;
+smgGrip.scale.set(0.85, 1, 1.25);
+smgGrip.position.set(0, -0.055, 0.055);
+smgGroup.add(smgGrip);
+
+for (var g = -2; g <= 2; g++) {
+  var gripCheckering = new THREE.Mesh(new THREE.CylinderGeometry(0.0235, 0.0235, 0.003, 12), matDarkIron);
+  gripCheckering.rotation.x = 0.34;
+  gripCheckering.scale.set(0.87, 1, 1.27);
+  gripCheckering.position.set(0, -0.055 + (g * 0.013), 0.055 + (g * 0.0045));
+  smgGroup.add(gripCheckering);
+}
+
+// 6. CALCIO FISSO IN NOCE SAGOMATO (stile Thompson)
+var smgStockGroup = new THREE.Group();
+smgStockGroup.position.set(0, 0.015, 0.11);
+
+// Collo del calcio
+var smgStockNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.12, 12), matWalnutWood);
+smgStockNeck.rotation.x = Math.PI / 2 + 0.22;
+smgStockNeck.scale.set(0.85, 1, 1.25);
+smgStockNeck.position.set(0, -0.015, 0.055);
+smgStockGroup.add(smgStockNeck);
+
+// Pala del calcio allargata verso la spalla
+var smgStockBody = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.044, 0.15, 12), matWalnutWood);
+smgStockBody.rotation.x = Math.PI / 2 + 0.25;
+smgStockBody.scale.set(0.75, 1, 1.55);
+smgStockBody.position.set(0, -0.045, 0.165);
+smgStockGroup.add(smgStockBody);
+
+// Calciolo metallico (Buttplate)
+var smgButtPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.01, 12), matDarkIron);
+smgButtPlate.rotation.x = Math.PI / 2 + 0.25;
+smgButtPlate.scale.set(0.75, 1, 1.55);
+smgButtPlate.position.set(0, -0.064, 0.238);
+smgStockGroup.add(smgButtPlate);
+
+smgGroup.add(smgStockGroup);
+
+// 7. MANO DESTRA SULL'IMPUGNATURA
+var smgRightHand = createFirstPersonHand(false);
+smgRightHand.position.set(0.025, -0.06, 0.055);
+smgRightHand.rotation.set(0.28, -0.2, 0);
+smgGroup.add(smgRightHand);
+
+// Posizionamento in soggettiva
+smgGroup.position.set(0.20, -0.23, -0.38);
+smgGroup.rotation.y = 0.14;
+smgGroup.visible = false;
+weaponHolder.add(smgGroup);
+
+
+//M60!
+// --- ARMA 5: MITRAGLIATRICE PESANTE M60 IN SOGGETTIVA ---
+var m60Group = new THREE.Group();
+
+// 1. CANNA PESANTE, RECUPERO DI GAS E MANICOTTO / BIPPIEDE
+var m60Barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.022, 0.54, 16), matBluedSteel);
+m60Barrel.rotation.x = Math.PI / 2;
+m60Barrel.position.set(0, 0.048, -0.32);
+m60Group.add(m60Barrel);
+
+// Foro interno della volata
+var m60Bore = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.015, 12), matDarkIron);
+m60Bore.rotation.x = Math.PI / 2;
+m60Bore.position.set(0, 0.048, -0.592);
+m60Group.add(m60Bore);
+
+// Spegnifiamma / volata conica caratteristica dell'M60
+var m60FlashHider = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.019, 0.055, 14), matDarkIron);
+m60FlashHider.rotation.x = Math.PI / 2;
+m60FlashHider.position.set(0, 0.048, -0.565);
+m60Group.add(m60FlashHider);
+
+// Blocco di presa gas (Gas block) e cilindro inferiore parallelo alla canna
+var m60GasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.046, 0.042), matDarkIron);
+m60GasBlock.position.set(0, 0.032, -0.46);
+m60Group.add(m60GasBlock);
+
+var m60GasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.36, 12), matBluedSteel);
+m60GasTube.rotation.x = Math.PI / 2;
+m60GasTube.position.set(0, 0.022, -0.28);
+m60Group.add(m60GasTube);
+
+// Paracalori / astina anteriore scura (Forend)
+var m60Forend = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.044, 0.22), matDarkIron);
+m60Forend.position.set(0, 0.012, -0.22);
+m60Group.add(m60Forend);
+
+// Gambe del bipiede ripiegate sotto/ai lati della canna
+var m60BipodLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.005, 0.24, 8), matDarkIron);
+m60BipodLeft.rotation.x = Math.PI / 2 + 0.04;
+m60BipodLeft.position.set(-0.026, 0.014, -0.38);
+m60Group.add(m60BipodLeft);
+
+var m60BipodRight = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.005, 0.24, 8), matDarkIron);
+m60BipodRight.rotation.x = Math.PI / 2 + 0.04;
+m60BipodRight.position.set(0.026, 0.014, -0.38);
+m60Group.add(m60BipodRight);
+
+// 2. MIRINO ANTERIORE E TACCA DI MIRA POSTERIORE A LAMA
+var m60FrontSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.024, 0.024), matDarkIron);
+m60FrontSightBase.position.set(0, 0.078, -0.52);
+m60Group.add(m60FrontSightBase);
+
+var m60FrontSightPost = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.016, 0.01), matBluedSteel);
+m60FrontSightPost.position.set(0, 0.096, -0.52);
+m60Group.add(m60FrontSightPost);
+
+// Tacca di mira posteriore con protezioni laterali
+var m60RearSightHoodL = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.026, 0.035), matDarkIron);
+m60RearSightHoodL.position.set(-0.022, 0.092, 0.06);
+m60Group.add(m60RearSightHoodL);
+
+var m60RearSightHoodR = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.026, 0.035), matDarkIron);
+m60RearSightHoodR.position.set(0.022, 0.092, 0.06);
+m60Group.add(m60RearSightHoodR);
+
+var m60RearSightLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.012, 0.014), matBluedSteel);
+m60RearSightLeaf.position.set(0, 0.084, 0.06);
+m60Group.add(m60RearSightLeaf);
+
+// 3. CASTELLO (RECEIVER), COPERCHIO SUPERIORE E MANIGLIONE DI TRASPORTO
+var m60ReceiverMain = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.082, 0.29), matBluedSteel);
+m60ReceiverMain.position.set(0, 0.036, -0.02);
+m60Group.add(m60ReceiverMain);
+
+// Coperchio superiore di alimentazione (Top cover)
+var m60TopCover = new THREE.Mesh(new THREE.BoxGeometry(0.076, 0.024, 0.21), matDarkIron);
+m60TopCover.position.set(0, 0.082, -0.045);
+m60Group.add(m60TopCover);
+
+// Costolature sul coperchio superiore
+for (var r = -2; r <= 2; r++) {
+  var coverRib = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.005, 0.012), matBluedSteel);
+  coverRib.position.set(0, 0.095, -0.045 + (r * 0.032));
+  m60Group.add(coverRib);
+}
+
+// Maniglione di trasporto superiore / cambio canna
+var m60CarryHandlePostFront = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.028, 8), matDarkIron);
+m60CarryHandlePostFront.position.set(0, 0.106, -0.13);
+m60Group.add(m60CarryHandlePostFront);
+
+var m60CarryHandlePostRear = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.028, 8), matDarkIron);
+m60CarryHandlePostRear.position.set(0, 0.106, -0.01);
+m60Group.add(m60CarryHandlePostRear);
+
+var m60CarryHandleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.13, 10), matWalnutWood);
+m60CarryHandleGrip.rotation.x = Math.PI / 2;
+m60CarryHandleGrip.position.set(0, 0.12, -0.07);
+m60Group.add(m60CarryHandleGrip);
+
+// Finestra di espulsione laterale destra
+var m60EjectionPort = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.028, 0.085), matDarkIron);
+m60EjectionPort.position.set(0.034, 0.042, -0.04);
+m60Group.add(m60EjectionPort);
+
+// 4. NASTRO DI CARTUCCE IN OTTONE (AMMO BELT) CHE ENTRA DA SINISTRA
+var m60BeltTray = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.012, 0.075), matDarkIron);
+m60BeltTray.position.set(-0.065, 0.056, -0.055);
+m60Group.add(m60BeltTray);
+
+for (var b = 0; b < 5; b++) {
+  var roundCase = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.045, 8), matBrass);
+  roundCase.rotation.x = Math.PI / 2;
+  roundCase.position.set(-0.035 - (b * 0.018), 0.066, -0.055);
+  m60Group.add(roundCase);
+
+  var roundBullet = new THREE.Mesh(new THREE.ConeGeometry(0.0055, 0.018, 8), matBrass);
+  roundBullet.rotation.x = Math.PI / 2;
+  roundBullet.position.set(-0.035 - (b * 0.018), 0.066, -0.085);
+  m60Group.add(roundBullet);
+}
+
+// 5. PONTICELLO, GRILLETTO, IMPUGNATURA A PISTOLA E CALCIO
+var m60TriggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 8, 16), matDarkIron);
+m60TriggerGuard.rotation.y = Math.PI / 2;
+m60TriggerGuard.scale.set(1.3, 0.85, 1);
+m60TriggerGuard.position.set(0, -0.016, 0.01);
+m60Group.add(m60TriggerGuard);
+
+var m60Trigger = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.022, 0.009), matDarkIron);
+m60Trigger.rotation.x = 0.25;
+m60Trigger.position.set(0, -0.012, 0.012);
+m60Group.add(m60Trigger);
+
+// Impugnatura a pistola inclinata
+var m60PistolGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.027, 0.12, 12), matWalnutWood);
+m60PistolGrip.rotation.x = 0.35;
+m60PistolGrip.scale.set(0.85, 1, 1.25);
+m60PistolGrip.position.set(0, -0.052, 0.065);
+m60Group.add(m60PistolGrip);
+
+// Calcio posteriore massiccio
+var m60StockGroup = new THREE.Group();
+m60StockGroup.position.set(0, 0.022, 0.125);
+
+var m60StockNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 0.11, 12), matWalnutWood);
+m60StockNeck.rotation.x = Math.PI / 2 + 0.15;
+m60StockNeck.scale.set(0.9, 1, 1.3);
+m60StockNeck.position.set(0, -0.01, 0.05);
+m60StockGroup.add(m60StockNeck);
+
+var m60StockBody = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.105, 0.15), matWalnutWood);
+m60StockBody.rotation.x = 0.16;
+m60StockBody.position.set(0, -0.024, 0.16);
+m60StockGroup.add(m60StockBody);
+
+var m60Buttplate = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.014), matDarkIron);
+m60Buttplate.rotation.x = 0.16;
+m60Buttplate.position.set(0, -0.036, 0.236);
+m60StockGroup.add(m60Buttplate);
+
+m60Group.add(m60StockGroup);
+
+// 6. MANO DESTRA SULL'IMPUGNATURA
+var m60RightHand = createFirstPersonHand(false);
+m60RightHand.position.set(0.028, -0.058, 0.065);
+m60RightHand.rotation.set(0.3, -0.22, 0);
+m60Group.add(m60RightHand);
+
+// Posizionamento in soggettiva (leggermente più in basso/indietro per il peso visivo)
+m60Group.position.set(0.22, -0.25, -0.36);
+m60Group.rotation.y = 0.15;
+m60Group.visible = false;
+weaponHolder.add(m60Group);
+
+
+//arma 6:
+// --- ARMA 5: GATLING GUN / MINIGUN PORTATILE A CANNE ROTANTI ---
+var gatlingGroup = new THREE.Group();
+
+// 1. CORPO MOTORE POSTERIORE E CULATTA (Receiver / Motor Housing)
+var gatBodyMain = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.072, 0.24, 16), matDarkIron);
+gatBodyMain.rotation.x = Math.PI / 2;
+gatBodyMain.position.set(0, -0.02, 0.04);
+gatlingGroup.add(gatBodyMain);
+
+// Calotta posteriore arrotondata + motore elettrico/manovella
+var gatRearCap = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), matBluedSteel);
+gatRearCap.scale.set(1, 1, 0.6);
+gatRearCap.position.set(0, -0.02, 0.16);
+gatlingGroup.add(gatRearCap);
+
+// Anello frontale di supporto rotore in ottone
+var gatRotorCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.074, 0.024, 16), matBrass);
+gatRotorCollar.rotation.x = Math.PI / 2;
+gatRotorCollar.position.set(0, -0.02, -0.085);
+gatlingGroup.add(gatRotorCollar);
+
+// 2. GRUPPO CANNE ROTANTI (Ruota gatlingBarrelAssembly.rotation.z quando spari!)
+var gatlingBarrelAssembly = new THREE.Group();
+gatlingBarrelAssembly.position.set(0, -0.02, -0.34);
+
+var numBarrels = 6;
+var barrelRadius = 0.042; // Raggio del cerchio su cui sono disposte le 6 canne
+
+for (var i = 0; i < numBarrels; i++) {
+  var angle = (i / numBarrels) * Math.PI * 2;
+  var bx = Math.cos(angle) * barrelRadius;
+  var by = Math.sin(angle) * barrelRadius;
+
+  // Singola canna
+  var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.52, 12), matBluedSteel);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(bx, by, 0);
+  gatlingBarrelAssembly.add(barrel);
+
+  // Foro nero della volata di ogni canna
+  var bore = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.01, 10), matDarkIron);
+  bore.rotation.x = Math.PI / 2;
+  bore.position.set(bx, by, -0.262);
+  gatlingBarrelAssembly.add(bore);
+}
+
+// Dischi distanziatori tra le canne (Barrel clamps / spiders)
+var clampOffsets = [-0.21, -0.07, 0.08, 0.21];
+for (var d = 0; d < clampOffsets.length; d++) {
+  var disc = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.014, 16), matDarkIron);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.set(0, 0, clampOffsets[d]);
+  gatlingBarrelAssembly.add(disc);
+}
+
+// Albero centrale del rotore
+var gatCenterShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.50, 12), matDarkIron);
+gatCenterShaft.rotation.x = Math.PI / 2;
+gatlingBarrelAssembly.add(gatCenterShaft);
+
+gatlingGroup.add(gatlingBarrelAssembly);
+
+// 3. MANIGLIONE SUPERIORE DI TRASPORTO / SOSTEGNO (Top Carry Handle)
+var gatHandleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.22, 12), matWalnutWood);
+gatHandleBar.rotation.x = Math.PI / 2;
+gatHandleBar.position.set(0, 0.115, -0.04);
+gatlingGroup.add(gatHandleBar);
+
+var gatHandlePostFront = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.075, 0.022), matDarkIron);
+gatHandlePostFront.rotation.x = -0.2;
+gatHandlePostFront.position.set(0, 0.078, -0.14);
+gatlingGroup.add(gatHandlePostFront);
+
+var gatHandlePostRear = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.075, 0.022), matDarkIron);
+gatHandlePostRear.rotation.x = 0.2;
+gatHandlePostRear.position.set(0, 0.078, 0.06);
+gatlingGroup.add(gatHandlePostRear);
+
+// Mirino anteriore ad anello montato sul supporto anteriore
+var gatSightRing = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0035, 8, 16), matBrass);
+gatSightRing.position.set(0, 0.125, -0.155);
+gatlingGroup.add(gatSightRing);
+
+// 4. TAMBURO MUNIZIONI LATERALE E SCIVOLO NASTRO IN OTTONE
+var gatDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.14, 16), matDarkIron);
+gatDrum.rotation.z = Math.PI / 2;
+gatDrum.position.set(-0.11, -0.11, 0.01);
+gatlingGroup.add(gatDrum);
+
+var gatDrumRim = new THREE.Mesh(new THREE.CylinderGeometry(0.089, 0.089, 0.018, 16), matBrass);
+gatDrumRim.rotation.z = Math.PI / 2;
+gatDrumRim.position.set(-0.17, -0.11, 0.01);
+gatlingGroup.add(gatDrumRim);
+
+// Scivolo di alimentazione curvo (Ammo chute) con proiettili visibili
+var gatChute = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.075, 0.065), matBluedSteel);
+gatChute.rotation.z = -0.45;
+gatChute.position.set(-0.075, -0.045, -0.02);
+gatlingGroup.add(gatChute);
+
+for (var p = 0; p < 3; p++) {
+  var gatBullet = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.048, 8), matBrass);
+  gatBullet.rotation.x = Math.PI / 2;
+  gatBullet.position.set(-0.072 - (p * 0.012), -0.035 - (p * 0.014), -0.02);
+  gatlingGroup.add(gatBullet);
+}
+
+// 5. IMPUGNATURA POSTERIORE A SPADE / GRILLETTO E MANO DESTRA
+var gatGripFrame = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.085, 0.045), matDarkIron);
+gatGripFrame.rotation.x = 0.25;
+gatGripFrame.position.set(0, -0.075, 0.13);
+gatlingGroup.add(gatGripFrame);
+
+var gatGripWood = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.095, 10), matWalnutWood);
+gatGripWood.rotation.x = 0.25;
+gatGripWood.position.set(0, -0.085, 0.135);
+gatlingGroup.add(gatGripWood);
+
+// Mano destra sull'impugnatura posteriore
+var gatRightHand = createFirstPersonHand(false);
+gatRightHand.position.set(0.025, -0.09, 0.135);
+gatRightHand.rotation.set(0.25, -0.2, 0);
+gatlingGroup.add(gatRightHand);
+
+// Posizionamento basso e massiccio (imbracciata al fianco in stile heavy weapon)
+gatlingGroup.position.set(0.24, -0.27, -0.34);
+gatlingGroup.rotation.y = 0.12;
+gatlingGroup.visible = false;
+weaponHolder.add(gatlingGroup);
+
+
+
+
+
 
 											  
   // Fiammata procedurale animata: silhouette organica, bordo arancio e nucleo giallo-bianco.
@@ -4593,7 +6246,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
 
   function cycleWeapon() {
     if (!state.playing || state.dead) return;
-    var nextWeapon = (state.currentWeapon % 4) + 1;
+    var nextWeapon = (state.currentWeapon % 6) + 1;
     switchWeapon(nextWeapon);
   }
 
@@ -4610,14 +6263,16 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
   }, { passive: false });
 
   function switchWeapon(num) {
-    if (num < 1 || num > 4) return;
+    if (num < 1 || num > 6) return;
     state.currentWeapon = num;
     mauserGroup.visible = (num === 1);
     shotgunGroup.visible = (num === 2);
     smgGroup.visible = (num === 3);
     molotovGroup.visible = (num === 4);
+	m60Group.visible = (num === 5);
+	gatlingGroup.visible = (num === 6);
 
-    var names = { 1: '[1] MAUSER', 2: '[2] SHOTGUN', 3: '[3] MITRAGLIATORE', 4: '[4] MOLOTOV' };
+    var names = { 1: '[1] MAUSER', 2: '[2] SHOTGUN', 3: '[3] MITRAGLIATORE MP18', 4: '[4] MOLOTOV', 5: '[5] MITRAGLIATORE M-60', 6:'[6] MITRAGLIATORE GATLING' };
     document.getElementById('hud-weapon-name').textContent = names[num];
     drawWeaponSilhouette();
     updateHUD();
@@ -4627,8 +6282,10 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
   
   
   // Raycast contro muri, guardie (vive o già a terra per smembramento) e cani
-  function castBulletRay(angleOffset) {
+  function castBulletRay(angleOffset, pitchOffset) {
+    pitchOffset = pitchOffset || 0;
     var dir = new THREE.Vector3(0, 0, -1);
+    dir.applyAxisAngle(new THREE.Vector3(1, 0, 0), player.pitch + pitchOffset);///anche in verticale!
     dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw + angleOffset);
 
     var originX = player.x;
@@ -4697,7 +6354,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
         var doorObj = doorMap[gridKey(gx, gz)];
         var doorCenterX = gridToWorldX(gx);
         var doorCenterZ = gridToWorldZ(gz);
-        var openShift = doorObj ? doorObj.openAmount * (CELL_SIZE - 0.62) : 0;
+        var openShift = doorObj ? doorObj.openAmount * (CELL_SIZE - 0.64) : 0;//-0.62
         var slabHalfWidth = (CELL_SIZE - 0.52) * 0.5;
         var slabHalfDepth = 0.14;
 
@@ -4765,20 +6422,38 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       }
     }
 
-    // Controlla cani pastori tedeschi vivi
+        // Intersezione 3D con i cani: il colpo deve attraversare sia il loro ingombro
+    // orizzontale sia l'altezza del corpo, così sparare sopra o sotto non li colpisce.
     var bestDog = null;
     var bestDogDist = wallHitDist;
-    for (var k = 0; k < dogs.length; k++) {
-      var dg = dogs[k];
-      if (!dg.alive) continue;
-      var toDx = dg.x - originX;
-      var toDz = dg.z - originZ;
-      var dProj = toDx * dir.x + toDz * dir.z;
-      if (dProj < 0.2 || dProj > bestDogDist) continue;
-      var dPerpSq = (toDx * toDx + toDz * toDz) - dProj * dProj;
-      var dRad = (state.currentWeapon === 2) ? 0.65 : 0.48;
-      if (dPerpSq <= dRad * dRad) {
-        bestDogDist = dProj;
+    var horizontalDirLength = Math.hypot(dir.x, dir.z);
+    if (horizontalDirLength > 0.0001) {
+      var horizontalDirX = dir.x / horizontalDirLength;
+      var horizontalDirZ = dir.z / horizontalDirLength;
+      for (var k = 0; k < dogs.length; k++) {
+        var dg = dogs[k];
+        if (!dg.alive) continue;
+        var toDx = dg.x - originX;
+        var toDz = dg.z - originZ;
+        var along = toDx * horizontalDirX + toDz * horizontalDirZ;
+        var dPerpSq = toDx * toDx + toDz * toDz - along * along;
+        var dRad = (state.currentWeapon === 2) ? 0.65 : 0.48;
+        if (along <= 0 || dPerpSq > dRad * dRad) continue;
+
+        var halfChord = Math.sqrt(Math.max(0, dRad * dRad - dPerpSq));
+        var enterDistance = Math.max(0, along - halfChord);
+        var exitDistance = along + halfChord;
+        var rayEnterDistance = enterDistance / horizontalDirLength;
+        var rayExitDistance = exitDistance / horizontalDirLength;
+        if (rayEnterDistance > bestDogDist) continue;
+
+        var enterY = PLAYER_HEIGHT + dir.y * rayEnterDistance;
+        var exitY = PLAYER_HEIGHT + dir.y * rayExitDistance;
+        var rayMinY = Math.min(enterY, exitY);
+        var rayMaxY = Math.max(enterY, exitY);
+        if (rayMaxY < 0.12 || rayMinY > 1.08) continue;
+
+        bestDogDist = rayEnterDistance;
         bestDog = dg;
       }
     }
@@ -4876,7 +6551,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
         bestGuard.alerted = true;
         spawnParticles(hitX, 1.25, hitZ, 0xcc0000, 10, 4.2);
 
-        var hitY = PLAYER_HEIGHT + Math.sin(player.pitch) * bestGuardDist;
+        var hitY = PLAYER_HEIGHT + Math.sin(player.pitch + pitchOffset) * bestGuardDist;
         var hitZone = hitY > 1.48 ? 'head' : hitY > 0.88 ? 'arm' : 'leg';
         var lethal = false;
         var hasLostLimb = bestGuard.dismemberedArmL || bestGuard.dismemberedArmR ||
@@ -4973,7 +6648,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       return true;
     } else if (wallHitDist < maxDist) {
       // Calcola l'altezza esatta dell'impatto sul muro considerando anche il pitch della camera
-      var hitY = PLAYER_HEIGHT + Math.sin(player.pitch) * wallHitDist;
+      var hitY = PLAYER_HEIGHT + Math.sin(player.pitch + pitchOffset) * wallHitDist;
       spawnWallDecal(hitWallX, hitY, hitWallZ, wallNormX, wallNormZ, hitDoorObj);
       spawnParticles(hitWallX, hitY, hitWallZ, 0xffcc55, 6, 3.2);
     }
@@ -5009,6 +6684,26 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
 
     alertNearbyGuards();
     ejectShellCasing();
+	
+	//fiamma centrata su punta dell'arma
+	if (state.currentWeapon === 1) {
+      muzzleMesh.position.set(0.18, -0.175, -0.78);
+      muzzleLight.position.set(0.18, -0.17, -0.78);
+    } else if (state.currentWeapon === 2) {
+      muzzleMesh.position.set(0.20, -0.19, -0.88);
+      muzzleLight.position.set(0.20, -0.18, -0.88);
+    } else if (state.currentWeapon === 3) {
+      muzzleMesh.position.set(0.20, -0.18, -0.90);
+      muzzleLight.position.set(0.20, -0.17, -0.90);
+    } else if (state.currentWeapon === 5) {
+      // Volata M60
+      muzzleMesh.position.set(0.22, -0.195, -0.96);
+      muzzleLight.position.set(0.22, -0.19, -0.96);
+    } else if (state.currentWeapon === 6) {
+      // Centro del fascio canne Gatling
+      muzzleMesh.position.set(0.24, -0.285, -0.95);
+      muzzleLight.position.set(0.24, -0.28, -0.95);
+    }
 
     if (state.currentWeapon === 1) {
       // Mauser C96: colpo preciso, rinculo secco
@@ -5017,7 +6712,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       state.muzzleLightTimer = 0.06;
       muzzleLight.intensity = 5.5;
       muzzleMesh.scale.set(0.85, 0.85, 0.85);
-      castBulletRay((Math.random() - 0.5) * 0.015);
+      castBulletRay((Math.random() - 0.5) * 0.015, (Math.random() - 0.5) * 0.015, );
     } else if (state.currentWeapon === 2) {
       // Shotgun a canne mozze a pompa: lento con ricarica a pompa a 2 mani, 100% letale
       state.fireCooldown = 1.45;
@@ -5027,9 +6722,9 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       muzzleLight.intensity = 11.5;
       muzzleMesh.scale.set(1.75, 1.75, 1.75);
 	  // Rosa di rosata (3 raggi ravvicinati, basta 1 per uccidere al 100%)
-      var hit = castBulletRay(0);
-      if (!hit) hit = castBulletRay(-0.055);
-      if (!hit) castBulletRay(0.055);
+      var hit = castBulletRay((Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05);
+      if (!hit) hit = castBulletRay((Math.random() - 0.5) * 0.10 - 0.05, (Math.random() - 0.5) * 0.10 - 0.05);
+      if (!hit) hit = castBulletRay((Math.random() - 0.5) * 0.10 + 0.05, (Math.random() - 0.5) * 0.10 + 0.05);
     } else if (state.currentWeapon === 3) {
       // Mitragliatore vintage automatico a raffica
       state.fireCooldown = 0.105;
@@ -5037,7 +6732,24 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       state.muzzleLightTimer = 0.045;
       muzzleLight.intensity = 6.5;
       muzzleMesh.scale.set(1.1, 1.1, 1.1);
-      castBulletRay((Math.random() - 0.5) * 0.06);
+      castBulletRay((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.06);
+    } else if (state.currentWeapon === 5) {
+      // Mitragliatore m60
+      state.fireCooldown = 0.085;
+      state.weaponRecoil = 0.65;
+      state.muzzleLightTimer = 0.045;
+      muzzleLight.intensity = 6.5;
+      muzzleMesh.scale.set(1.1, 1.1, 1.1);
+      castBulletRay((Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08);
+    } else if (state.currentWeapon === 6) {
+      // Mitragliatore gatling
+      state.fireCooldown = 0.065;
+      state.weaponRecoil = 0.65;
+      state.muzzleLightTimer = 0.045;
+      muzzleLight.intensity = 6.5;
+      muzzleMesh.scale.set(1.1, 1.1, 1.1);
+      castBulletRay((Math.random() - 0.5) * 0.10, (Math.random() - 0.5) * 0.10);
+	  state.gatlingSpinSpeed = 12.0;//velocita della mitraglia
     }
 
     muzzleMesh.visible = true;
@@ -5280,29 +6992,103 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       ctx.closePath();
       ctx.fill();
     } else if (state.currentWeapon === 4) {
-      // Silhouette bottiglia Molotov con straccio
-      ctx.fillRect(38, 18, 22, 20); // Corpo bottiglia
-      ctx.fillRect(45, 9, 8, 10);   // Collo
-      ctx.fillStyle = '#ff7a1a';
+      // Silhouette Molotov: collo, spalla smussata, bottiglia, straccio e fiamma
+      ctx.fillStyle = '#080c24';
+
+      // Collo + bordino tappo/straccio
+      ctx.fillRect(45, 11, 6, 8);
+      ctx.fillRect(44, 10, 8, 2);
+
+      // Spalla curva + corpo bottiglia
       ctx.beginPath();
-      ctx.moveTo(46, 9);
-      ctx.lineTo(49, 1);
-      ctx.lineTo(52, 9);
+      ctx.moveTo(45, 18);
+      ctx.lineTo(39, 22);
+      ctx.lineTo(39, 36);
+      ctx.quadraticCurveTo(39, 38, 41, 38);
+      ctx.lineTo(55, 38);
+      ctx.quadraticCurveTo(57, 38, 57, 36);
+      ctx.lineTo(57, 22);
+      ctx.lineTo(51, 18);
       ctx.closePath();
       ctx.fill();
-    } else {
-      // Silhouette Mitragliatore vintage
-      ctx.fillRect(34, 14, 46, 6);  // Canna + manicotto
-      ctx.fillRect(22, 13, 18, 9);  // Castello
-      ctx.fillRect(42, 20, 6, 17);  // Caricatore lungo
+
+      // Straccio piegato che esce dal collo
+      ctx.fillStyle = '#9aa6c8';
+      ctx.beginPath();
+      ctx.moveTo(49, 10);
+      ctx.quadraticCurveTo(54, 7, 58, 10);
+      ctx.lineTo(56, 13);
+      ctx.quadraticCurveTo(52, 11, 49, 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Lingua di fuoco a goccia
+      ctx.fillStyle = '#ff6a14';
+      ctx.beginPath();
+      ctx.moveTo(54, 9);
+      ctx.quadraticCurveTo(59, 3, 62, 1);
+      ctx.quadraticCurveTo(65, 6, 61, 10);
+      ctx.quadraticCurveTo(57, 11, 54, 9);
+      ctx.closePath();
+      ctx.fill();
+
+      // Nucleo giallo caldo della fiamma
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.moveTo(57, 8);
+      ctx.quadraticCurveTo(60, 5, 61, 3);
+      ctx.quadraticCurveTo(62, 7, 59, 9);
+      ctx.closePath();
+      ctx.fill();
+    } else if (state.currentWeapon === 3) {
+      // Silhouette Mitragliatore vintage (stile Thompson / MP18)
+      ctx.fillRect(36, 15, 42, 5);  // Canna + manicotto traforato
+      ctx.fillRect(35, 14, 14, 7);  // Manicotto anteriore
+      ctx.fillRect(22, 13, 15, 9);  // Castello
+      // Caricatore a stecca inclinato in avanti
+      ctx.beginPath();
+      ctx.moveTo(41, 22);
+      ctx.lineTo(46, 22);
+      ctx.lineTo(43, 36);
+      ctx.lineTo(38, 36);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillRect(27, 22, 6, 11);  // Impugnatura
+      // Calcio inclinato
       ctx.beginPath();
       ctx.moveTo(22, 15);
-      ctx.lineTo(10, 26);
-      ctx.lineTo(13, 30);
-      ctx.lineTo(24, 21);
+      ctx.lineTo(9, 25);
+      ctx.lineTo(12, 30);
+      ctx.lineTo(23, 21);
       ctx.closePath();
       ctx.fill();
+    } else if (state.currentWeapon === 5) {
+      // Silhouette M60 (mitragliatrice pesante con maniglione e calcio largo)
+      ctx.fillRect(38, 14, 42, 5);  // Canna lunga
+      ctx.fillRect(42, 19, 32, 3);  // Cilindro recupero gas / bipiede sotto
+      ctx.fillRect(21, 12, 18, 11); // Castello alto
+      ctx.fillRect(25, 9, 10, 3);   // Maniglione di trasporto superiore
+      ctx.fillRect(24, 15, 10, 7);  // Blocco alimentazione / nastro laterale
+      ctx.fillRect(27, 23, 6, 10);  // Impugnatura a pistola
+      // Calcio massiccio
+      ctx.beginPath();
+      ctx.moveTo(21, 13);
+      ctx.lineTo(8, 17);
+      ctx.lineTo(8, 28);
+      ctx.lineTo(21, 22);
+      ctx.closePath();
+      ctx.fill();
+    } else if (state.currentWeapon === 6) {
+      // Silhouette Gatling Gun (fascio multi-canna, motore e tamburo)
+      ctx.fillRect(40, 11, 38, 3);  // Canna superiore del fascio
+      ctx.fillRect(40, 15, 40, 4);  // Canna centrale spessa
+      ctx.fillRect(40, 20, 38, 3);  // Canna inferiore del fascio
+      ctx.fillRect(46, 11, 4, 12);  // Disco distanziatore anteriore
+      ctx.fillRect(64, 11, 4, 12);  // Disco distanziatore posteriore
+      ctx.fillRect(20, 11, 20, 13); // Corpo motore / culatta largo
+      ctx.fillRect(25, 8, 11, 3);   // Maniglione superiore
+      ctx.fillRect(22, 24, 12, 10); // Tamburo / scatola munizioni
+      ctx.fillRect(14, 21, 6, 9);   // Impugnatura posteriore
     }
   }
 
@@ -5357,29 +7143,19 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
           mmCtx.fillStyle = '#6e665e';
         } else if (c === CELL_WALL_MOSS) {
           mmCtx.fillStyle = '#387a42';
-        } else if (c === CELL_WALL_GRAY) {
+        } else if (c === CELL_WALL_BIG_STONE || c === CELL_WALL_BIG_STONE_CAGE || c === CELL_WALL_BIG_STONE_DECOR) {
+          mmCtx.fillStyle = '#387a42';
+        } else if (c === CELL_WALL_GRAY || c === CELL_WALL_GRAY_CAGE || c === CELL_WALL_GRAY_DECOR) {
           mmCtx.fillStyle = '#909399';
-        } else if (c === CELL_WALL_BLUE) {
+        } else if (c === CELL_WALL_BLUE || c === CELL_WALL_BLUE_CAGE || c === CELL_WALL_BLUE_DECOR) {
           mmCtx.fillStyle = '#203db0';
-                } else if (c === CELL_WALL_METAL) {
+        } else if (c === CELL_WALL_METAL || c === CELL_WALL_METAL_CAGE || c === CELL_WALL_METAL_DECOR) {
           mmCtx.fillStyle = '#77858c';
         } else if (c === CELL_WALL_WHITE_ROCK || c === CELL_WALL_WHITE_CAGE) {
           mmCtx.fillStyle = '#c4c6c7';
-        } else if (c === CELL_WALL_GRAY_CAGE) {
-          mmCtx.fillStyle = '#909399';
-        } else if (c === CELL_WALL_BLUE_CAGE) {
-          mmCtx.fillStyle = '#203db0';
-        } else if (c === CELL_WALL_METAL_CAGE) {
-          mmCtx.fillStyle = '#77858c';
         } else if (c === CELL_WALL_WOOD_DECOR) {
           mmCtx.fillStyle = '#bd7f32';
-        } else if (c === CELL_WALL_GRAY_DECOR) {
-          mmCtx.fillStyle = '#909399';
-        } else if (c === CELL_WALL_BLUE_DECOR) {
-          mmCtx.fillStyle = '#203db0';
-        } else if (c === CELL_WALL_METAL_DECOR) {
-          mmCtx.fillStyle = '#77858c';
-		} else if (c === CELL_PILLAR) {
+        } else if (c === CELL_PILLAR) {
           mmCtx.fillStyle = '#6888b8';
         } else if (c === CELL_DOOR_CLOSED) {
           mmCtx.fillStyle = '#00e5ff';
@@ -5487,30 +7263,15 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
 	pillarThemeMap = {};
 
     // Stanza 1 (Stanza iniziale del giocatore): [-2..2] x [-2..2]
-	//xxxxxxxxxxxxxxxxxxx
-    carveRoom(-2, 2, -2, 2, CELL_WALL_STONE, 999, 999, 0);
+	//xxxxx
+    carveRoom(-2, 2, -2, 2, 
+		wallThemes[Math.floor(Math.random() * wallThemes.length)],
+		//CELL_WALL_WHITE_ROCK,
+		//CELL_WALL_MOSS,
+		//CELL_WALL_BIG_STONE,
+		//CELL_WALL_BLUE,
+		999, 999, 0);
 
-    // Porta Nord della stanza 1 (0, -2) -> Stanza 2 già presente all'avvio [-2..2] x [-6..-2]
-    var doorN = doorMap[gridKey(0, -2)];
-    if (!doorN) {
-      setCell(0, -2, CELL_DOOR_CLOSED);
-      delete builtCells[gridKey(0, -2)];
-      buildCellGeometry(0, -2);
-      doorN = doorMap[gridKey(0, -2)];
-    }
-    doorN.expanded = true;
-    carveRoom(-2, 2, -6, -2, CELL_WALL_BRICK, 0, -2, 1, rollDogCount());
-
-    // Porta Est della stanza 1 (2, 0) -> Stanza 3 già presente all'avvio [2..6] x [-2..2]
-    var doorE = doorMap[gridKey(2, 0)];
-    if (!doorE) {
-      setCell(2, 0, CELL_DOOR_CLOSED);
-      delete builtCells[gridKey(2, 0)];
-      buildCellGeometry(2, 0);
-      doorE = doorMap[gridKey(2, 0)];
-    }
-    doorE.expanded = true;
-    carveRoom(2, 6, -2, 2, CELL_WALL_WOOD, 2, 0, 2, rollDogCount());
 
     // Posiziona il giocatore al centro della Stanza 1 rivolto verso Nord
     player.x = 0;
@@ -5791,8 +7552,8 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
   document.addEventListener('wheel', function(e) {
     if (!state.playing || state.dead) return;
     var next = state.currentWeapon + (e.deltaY > 0 ? 1 : -1);
-    if (next > 4) next = 1;
-    if (next < 1) next = 4;
+    if (next > 6) next = 1;
+    if (next < 1) next = 6;
     switchWeapon(next);
   }, { passive: true });
 
@@ -5804,6 +7565,8 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
     if (e.code === 'Digit2') switchWeapon(2);
     if (e.code === 'Digit3') switchWeapon(3);
     if (e.code === 'Digit4') switchWeapon(4);
+	if (e.code === 'Digit5') switchWeapon(5);
+	if (e.code === 'Digit6') switchWeapon(6);
     if (e.code === 'Space') fireWeapon();
   });
 
@@ -5966,7 +7729,9 @@ for (var c = 0; c < chandeliers.length; c++) {
     if (state.fireCooldown > 0) {
       state.fireCooldown -= dt;
     }
-    if (state.playing && !state.dead && mouseDown && state.currentWeapon === 3 && state.fireCooldown <= 0) {
+    if (state.playing && !state.dead && mouseDown 
+		&& (state.currentWeapon === 3 || state.currentWeapon === 5 || state.currentWeapon === 6)
+		&& state.fireCooldown <= 0) {
       fireWeapon();
     }
 
@@ -5976,7 +7741,7 @@ for (var c = 0; c < chandeliers.length; c++) {
       if (door.opening && door.openAmount < 1) {
         door.openAmount = Math.min(1, door.openAmount + dt * 2.1);
         // L'anta scorre lateralmente dentro lo stipite
-        door.slab.position.x = door.openAmount * (CELL_SIZE - 0.62);
+        door.slab.position.x = door.openAmount * (CELL_SIZE - 0.64);//-0.62
         if (door.openAmount >= 0.72) {
           setCell(door.gx, door.gz, CELL_DOOR_OPEN);
         }
@@ -6006,24 +7771,7 @@ for (var c = 0; c < chandeliers.length; c++) {
       if (pt.spin) {
         pt.mesh.rotation.x += 12 * dt;
         pt.mesh.rotation.z += 9 * dt;
-											 
-
-												  
-											 
-									   
-									  
-						   
-						   
-				
-					   
-						   
-						   
-		 
-      }
-
-											  
-											  
-											  
+      }									  
     }
 //ALB ^^^
 
@@ -6290,9 +8038,7 @@ for (var c = 0; c < chandeliers.length; c++) {
     if (state.playing && !state.dead) {
       if (keys['ArrowLeft']) player.yaw += 2.1 * dt;
       if (keys['ArrowRight']) player.yaw -= 2.1 * dt;
-								   
-	   
-
+	
       // Asse orizzontale touch = rotazione, non strafe.
       // La tastiera mantiene invece i controlli laterali A/D.
 	  var forward = touchMoveY;
@@ -6318,14 +8064,7 @@ for (var c = 0; c < chandeliers.length; c++) {
         var speedScale = Math.min(1, len);
         vx = (vx / len) * speedScale * moveSpeed * dt;
         vz = (vz / len) * speedScale * moveSpeed * dt;
-																								   
-														   
-							
-				  
-		   
-		 
-	   
-
+	
         // Controlla porte sul percorso
         checkDoorBump(player.x + vx * 2.2, player.z + vz * 2.2);
 	   
@@ -6342,27 +8081,6 @@ for (var c = 0; c < chandeliers.length; c++) {
 
         player.bobPhase += dt * 11.5 * speedScale;
         player.bobAmount = Math.min(1, player.bobAmount + dt * 6 * speedScale);
-													 
-													 
-													  
-													  
-											  
-
-								 
-												   
-									  
-									  
-									   
-									   
-																  
-				
-								  
-								  
-								  
-								  
-								
-									 
-								   
 									  
 															
       } else {
@@ -6372,12 +8090,6 @@ for (var c = 0; c < chandeliers.length; c++) {
       }
     }
 	//ALB ^^^^
-	
-	
-	
-	
-	
-	
 	
 	
 	
@@ -6400,7 +8112,7 @@ for (var c = 0; c < chandeliers.length; c++) {
       -swayY + state.weaponRecoil * 0.025,
       state.weaponRecoil * 0.075
     );
-    // Animazione ricarica lenta e azione a pompa dello Shotgun a 2 mani
+    // Animazione ricarica lenta e azione a pompa dello Shotgun
 
 									 
     if (state.pumpProgress > 0) {
@@ -6413,6 +8125,16 @@ for (var c = 0; c < chandeliers.length; c++) {
     } else {
       sgPumpAssembly.position.set(0, 0, 0);
       shotgunGroup.rotation.set(0, 0, 0);
+    }
+	
+	// Rotazione canne Gatling con inerzia
+    if (state.gatlingSpinSpeed > 0.01) {
+      gatlingBarrelAssembly.rotation.z -= state.gatlingSpinSpeed * dt;
+      var isFiringGatling = state.playing && !state.dead && mouseDown &&
+        state.currentWeapon === 6 && state.ammo > 0;
+      if (!isFiringGatling) {
+        state.gatlingSpinSpeed = Math.max(0, state.gatlingSpinSpeed - dt * 16.0);
+      }
     }
   }
 
