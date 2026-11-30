@@ -203,36 +203,6 @@
     pointer-events: none;
   }
 
-  #mobile-weapon-bar {
-    position: absolute;
-    right: 16px;
-    bottom: 104px;
-    display: flex;
-    gap: 8px;
-    pointer-events: auto;
-    touch-action: none;
-  }
-
-  .mobile-wep-btn {
-    width: 42px;
-    height: 36px;
-    font-family: monospace;
-    font-size: 14px;
-    font-weight: 900;
-    color: #ffffff;
-    background: rgba(0, 0, 140, 0.78);
-    border: 2px solid #55ffff;
-    border-radius: 4px;
-    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7);
-    touch-action: none;
-  }
-
-  .mobile-wep-btn.active {
-    background: #ffd700;
-    color: #000044;
-    border-color: #ffffff;
-  }
-
   #mobile-fire-btn {
     position: absolute;
     right: 16px;
@@ -387,6 +357,8 @@
   #hud-weapon-cell {
     justify-content: center;
     padding: 3px;
+	cursor: pointer;
+	touch-action: manipulation;
   }
 
   #weapon-hud-canvas {
@@ -456,12 +428,6 @@
     <div id="mobile-controls">
       <div id="joystick-zone">
         <div id="joystick-knob"></div>
-      </div>
-      <div id="mobile-weapon-bar">
-        <button class="mobile-wep-btn active" data-weapon="1" type="button">1</button>
-        <button class="mobile-wep-btn" data-weapon="2" type="button">2</button>
-        <button class="mobile-wep-btn" data-weapon="3" type="button">3</button>
-        <button class="mobile-wep-btn" data-weapon="4" type="button">4</button>
       </div>
       <button id="mobile-fire-btn" type="button">FIRE</button>
     </div>
@@ -2104,8 +2070,7 @@
 
   var decalTexture = new THREE.CanvasTexture(decalTexCanvas);
   var decalGeo = new THREE.PlaneGeometry(0.28, 0.28);
-
-  function spawnWallDecal(wx, wy, wz, nx, nz) {
+function spawnWallDecal(wx, wy, wz, nx, nz, targetDoor) {
     var mat = new THREE.MeshBasicMaterial({
       map: decalTexture,
       transparent: true,
@@ -2114,9 +2079,28 @@
       polygonOffsetFactor: -2
     });
     var mesh = new THREE.Mesh(decalGeo, mat);
-    // Posiziona leggermente staccata dalla faccia del muro per evitare z-fighting
-    mesh.position.set(wx + nx * 0.02, Math.max(0.25, Math.min(WALL_HEIGHT - 0.25, wy)), wz + nz * 0.02);
-    // Orienta la normale del piano (+Z locale) lungo il vettore normale del muro (nx, 0, nz)
+    var clampedY = Math.max(0.25, Math.min(WALL_HEIGHT - 0.25, wy));
+
+    if (targetDoor && targetDoor.slab) {
+      targetDoor.slab.updateMatrixWorld(true);
+      var hitWorld = new THREE.Vector3(wx + nx * 0.03, clampedY, wz + nz * 0.03);
+      var localPos = targetDoor.slab.worldToLocal(hitWorld);
+
+      var invSlabMatrix = new THREE.Matrix4().copy(targetDoor.slab.matrixWorld).invert();
+      var localNormal = new THREE.Vector3(nx, 0, nz).transformDirection(invSlabMatrix).normalize();
+
+      mesh.position.copy(localPos);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), localNormal);
+      mesh.rotateZ(Math.random() * Math.PI * 2);
+
+      var scale = (state.currentWeapon === 2) ? (0.95 + Math.random() * 0.55) : (0.75 + Math.random() * 0.35);
+      mesh.scale.set(scale, scale, 1);
+
+      targetDoor.slab.add(mesh);
+      return;
+    }
+
+    mesh.position.set(wx + nx * 0.02, clampedY, wz + nz * 0.02);
     mesh.lookAt(mesh.position.x + nx, mesh.position.y, mesh.position.z + nz);
     mesh.rotateZ(Math.random() * Math.PI * 2);
 
@@ -2132,7 +2116,8 @@
       oldest.material.dispose();
     }
   }
-
+  
+  
   /* ============================================================================
      GRIGLIA MONDO & GENERAZIONE STANZE PROCEDURALI SENZA INCASTRI
      ============================================================================ */
@@ -4604,13 +4589,25 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
      - Shotgun (2): 100% morte istantanea
      - Mitragliatore (3): automatico a raffica, 50% probabilità di morte per colpo
      ============================================================================ */
-  function syncMobileWeaponButtons() {
-    var btns = document.querySelectorAll('.mobile-wep-btn');
-    for (var i = 0; i < btns.length; i++) {
-      var w = parseInt(btns[i].getAttribute('data-weapon'), 10);
-      btns[i].classList.toggle('active', w === state.currentWeapon);
-    }
+  var hudWeaponCell = document.getElementById('hud-weapon-cell');
+
+  function cycleWeapon() {
+    if (!state.playing || state.dead) return;
+    var nextWeapon = (state.currentWeapon % 4) + 1;
+    switchWeapon(nextWeapon);
   }
+
+  hudWeaponCell.addEventListener('click', function(e) {
+    e.stopPropagation();
+    cycleWeapon();
+  });
+
+  hudWeaponCell.addEventListener('touchstart', function(e) {
+    setTouchMode(true);
+    e.preventDefault();
+    e.stopPropagation();
+    cycleWeapon();
+  }, { passive: false });
 
   function switchWeapon(num) {
     if (num < 1 || num > 4) return;
@@ -4622,7 +4619,6 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
 
     var names = { 1: '[1] MAUSER', 2: '[2] SHOTGUN', 3: '[3] MITRAGLIATORE', 4: '[4] MOLOTOV' };
     document.getElementById('hud-weapon-name').textContent = names[num];
-    syncMobileWeaponButtons();
     drawWeaponSilhouette();
     updateHUD();
   }
@@ -4646,6 +4642,8 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
     var hitWallZ = originZ + dir.z * maxDist;
     var wallNormX = 0;
     var wallNormZ = 0;
+	
+	var hitDoorObj = null;
 
     for (var d = 0.35; d <= maxDist; d += step) {
       var tx = originX + dir.x * d;
@@ -4653,24 +4651,92 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       var gx = worldToGridX(tx);
       var gz = worldToGridZ(tz);
       var cell = getCell(gx, gz);
-																							
-            if (isWallCellType(cell) || cell === CELL_DOOR_CLOSED) {
+	
+	  //spari sui muri != spari sulle porte (rientranze)
+	  if (isWallCellType(cell)) {
         wallHitDist = d;
-        hitWallX = tx;
-        hitWallZ = tz;
 
-        // Calcola la normale della faccia del muro colpita in base alla posizione nella cella
         var prevX = originX + dir.x * (d - step);
         var prevZ = originZ + dir.z * (d - step);
         var prevGx = worldToGridX(prevX);
         var prevGz = worldToGridZ(prevZ);
-        if (prevGx < gx) { wallNormX = -1; wallNormZ = 0; }
-        else if (prevGx > gx) { wallNormX = 1; wallNormZ = 0; }
-        else if (prevGz < gz) { wallNormX = 0; wallNormZ = -1; }
-        else if (prevGz > gz) { wallNormX = 0; wallNormZ = 1; }
-        else { wallNormX = -dir.x; wallNormZ = -dir.z; }
+        var halfCell = CELL_SIZE * 0.5;
+        var cellWX = gridToWorldX(gx);
+        var cellWZ = gridToWorldZ(gz);
+
+        if (prevGx < gx) {
+          wallNormX = -1;
+          wallNormZ = 0;
+          hitWallX = cellWX - halfCell;
+          hitWallZ = tz;
+        } else if (prevGx > gx) {
+          wallNormX = 1;
+          wallNormZ = 0;
+          hitWallX = cellWX + halfCell;
+          hitWallZ = tz;
+        } else if (prevGz < gz) {
+          wallNormX = 0;
+          wallNormZ = -1;
+          hitWallX = tx;
+          hitWallZ = cellWZ - halfCell;
+        } else if (prevGz > gz) {
+          wallNormX = 0;
+          wallNormZ = 1;
+          hitWallX = tx;
+          hitWallZ = cellWZ + halfCell;
+        } else {
+          wallNormX = -dir.x;
+          wallNormZ = -dir.z;
+          hitWallX = tx;
+          hitWallZ = tz;
+        }
         break;
       }
+	  
+	  if (cell === CELL_DOOR_CLOSED) {
+        var doorObj = doorMap[gridKey(gx, gz)];
+        var doorCenterX = gridToWorldX(gx);
+        var doorCenterZ = gridToWorldZ(gz);
+        var openShift = doorObj ? doorObj.openAmount * (CELL_SIZE - 0.62) : 0;
+        var slabHalfWidth = (CELL_SIZE - 0.52) * 0.5;
+        var slabHalfDepth = 0.14;
+
+        var relDx = tx - doorCenterX;
+        var relDz = tz - doorCenterZ;
+
+        var isZAxis = doorObj && doorObj.axis === 'z';
+        var alongSlab = isZAxis ? relDz : relDx;
+        var acrossSlab = isZAxis ? relDx : relDz;
+
+        var shiftedAlong = alongSlab - openShift;
+        if (Math.abs(shiftedAlong) <= slabHalfWidth && Math.abs(acrossSlab) <= slabHalfDepth + 0.08) {
+          wallHitDist = d;
+          hitDoorObj = doorObj || null;
+
+          // Determina la normale usando il punto precedente del raggio se disponibile
+          var prevDx = (tx - dir.x * step) - doorCenterX;
+          var prevDz = (tz - dir.z * step) - doorCenterZ;
+          var prevAcross = isZAxis ? prevDx : prevDz;
+
+          var sideSign = (Math.abs(prevAcross) > slabHalfDepth)
+            ? (prevAcross < 0 ? -1 : 1)
+            : (acrossSlab < 0 ? -1 : 1);
+
+          if (isZAxis) {
+            wallNormX = sideSign;
+            wallNormZ = 0;
+            hitWallX = doorCenterX + sideSign * (slabHalfDepth + 0.01);
+            hitWallZ = tz;
+          } else {
+            wallNormX = 0;
+            wallNormZ = sideSign;
+            hitWallX = tx;
+            hitWallZ = doorCenterZ + sideSign * (slabHalfDepth + 0.01);
+          }
+          break;
+        }
+      }
+	  
 
       // I pilastri sono più piccoli della cella: colpisci solo la base realmente visibile.
       if (cell === CELL_PILLAR) {
@@ -4908,7 +4974,7 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
     } else if (wallHitDist < maxDist) {
       // Calcola l'altezza esatta dell'impatto sul muro considerando anche il pitch della camera
       var hitY = PLAYER_HEIGHT + Math.sin(player.pitch) * wallHitDist;
-      spawnWallDecal(hitWallX, hitY, hitWallZ, wallNormX, wallNormZ);
+      spawnWallDecal(hitWallX, hitY, hitWallZ, wallNormX, wallNormZ, hitDoorObj);
       spawnParticles(hitWallX, hitY, hitWallZ, 0xffcc55, 6, 3.2);
     }
     return false;
@@ -5778,6 +5844,30 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       playOverlay.style.display = 'flex';
     }
   }
+  
+  var joyMaxRadius = 46;
+
+  function applyDeadzoneAndCurve(val, deadzone, power) {
+    var absVal = Math.abs(val);
+    if (absVal <= deadzone) return 0;
+    var normalized = (absVal - deadzone) / (1 - deadzone);
+    return Math.sign(val) * Math.pow(normalized, power);
+  }
+
+  function updateJoystickFromTouch(clientX, clientY) {
+    var dx = clientX - joyCenterX;
+    var dy = clientY - joyCenterY;
+    var dist = Math.hypot(dx, dy);
+    if (dist > joyMaxRadius) {
+      dx = (dx / dist) * joyMaxRadius;
+      dy = (dy / dist) * joyMaxRadius;
+    }
+    joystickKnob.style.transform = 'translate(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px)';
+    var rawX = dx / joyMaxRadius;
+    var rawY = -dy / joyMaxRadius;
+    touchMoveX = applyDeadzoneAndCurve(rawX, 0.18, 1.5);
+    touchMoveY = applyDeadzoneAndCurve(rawY, 0.15, 1.25);
+  }
 
   function updateSimulation(dt) {
     state.time += dt;
@@ -6201,19 +6291,17 @@ for (var c = 0; c < chandeliers.length; c++) {
       if (keys['ArrowLeft']) player.yaw += 2.1 * dt;
       if (keys['ArrowRight']) player.yaw -= 2.1 * dt;
 								   
-																	  
-																   
-														
-		 
-				 
 	   
 
       // Asse orizzontale touch = rotazione, non strafe.
       // La tastiera mantiene invece i controlli laterali A/D.
-      var forward = touchMoveY;
+	  var forward = touchMoveY;
       var strafe = 0;
-      if (touchMoveX < -0.12) player.yaw += (-touchMoveX) * 2.4 * dt;
-      else if (touchMoveX > 0.12) player.yaw -= touchMoveX * 2.4 * dt;
+      if (touchMoveX !== 0) {
+        player.yaw -= touchMoveX * 1.35 * dt;
+      }
+	  //if (touchMoveX < -0.12) player.yaw += (-touchMoveX) * 2.4 * dt;
+      //else if (touchMoveX > 0.12) player.yaw -= touchMoveX * 2.4 * dt;
       if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
       if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
       if (keys['KeyD']) strafe += 1;
