@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>The Greedy Wolf</title>
+<title>Greedy Wolf - Valley Rush</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <style>
 :root{
@@ -128,7 +128,7 @@ body.touch #title p{display:none}
 <body>
 <div id="loader">Drawing the valley...</div>
 <div id="vignette"></div>
-<div id="title"><h1>The Greedy Wolf</h1></div>
+<div id="title"><h1>Greedy Wolf - Valley Rush</h1></div>
 <div id="minimap"><canvas id="mmap" width="300" height="300"></canvas></div>
 <div id="coat"></div>
 <div id="tod">
@@ -153,7 +153,7 @@ body.touch #title p{display:none}
 <div id="start" role="dialog" aria-modal="true" aria-labelledby="stTitle"><div class="card">
   <div class="brand">
     <div id="stLogo"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="rgba(255,255,255,.18)" stroke="#fff" stroke-width="2"/><ellipse cx="32" cy="41" rx="11" ry="8.5" fill="#fff"/><circle cx="19" cy="29" r="5" fill="#fff"/><circle cx="28" cy="21" r="5.5" fill="#fff"/><circle cx="38" cy="21" r="5.5" fill="#fff"/><circle cx="47" cy="29" r="5" fill="#fff"/></svg></div>
-    <div><h1 id="stTitle">The Greedy Wolf</h1></div>
+    <div><h1 id="stTitle">Greedy Wolf - Valley Rush</h1></div>
   </div>
   <p>🍗 Eat <b>10 prey</b> (sheep or wild boars) within <b>5 minutes</b>. The clock starts when you first move.</p>
   <p>🕓 Out of time? Nothing explodes: keep on snacking or start fresh.</p>
@@ -4267,7 +4267,7 @@ const START_LOGO_SRC='';              // logo del gioco (percorso, URL o data-UR
 (function startPopup(){
   const el=document.getElementById('start'),btn=document.getElementById('stPlay');if(!el||!btn)return;
   let gate=true;                                                       // finché il popup è aperto il gioco non riceve input (il timer parte solo dopo Play)
-  if(START_LOGO_SRC){const lg=document.getElementById('stLogo'),im=new Image();im.alt='The Greedy Wolf';im.src=START_LOGO_SRC;lg.textContent='';lg.appendChild(im);}
+  if(START_LOGO_SRC){const lg=document.getElementById('stLogo'),im=new Image();im.alt='Greedy Wolf - Valley Rush';im.src=START_LOGO_SRC;lg.textContent='';lg.appendChild(im);}
   window.addEventListener('keydown',e=>{if(gate)e.stopImmediatePropagation();},true);   // capture: arriva prima dei listener del gioco (senza preventDefault, Invio/Spazio attivano il bottone)
   function play(){
     if(!gate)return;gate=false;keys.clear();interact();               // interact(): sblocca anche l'audio (serve un gesto dell'utente)
