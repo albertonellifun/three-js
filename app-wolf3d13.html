@@ -8100,7 +8100,7 @@ weaponHolder.add(gatlingGroup);
      fuoco (molotov, altre esplosioni) li innesca a catena. L'esplosione ferisce il giocatore, incendia guardie e
      cani, rompe gli arredi vicini e ha una probabilita' (BOSS_EXPLOSION_CHANCE) di abbattere il boss.
      ============================================================================ */
-  var DYNAMITE_MIN_AREA = 15;      // 4x4, 4x5, 5x4, 5x5
+  var DYNAMITE_MIN_AREA = 16;      // 4x4, 4x5, 5x4, 5x5
   var DYNAMITE_HITS = 4;
   var DYNAMITE_RADIUS = 5.0;
   var DYNAMITE_MAX_DAMAGE = 75;    // al centro dell'esplosione, scende linearmente fino a 0 al bordo
@@ -8244,36 +8244,34 @@ weaponHolder.add(gatlingGroup);
     var S = 256, c = document.createElement('canvas'); c.width = c.height = S;
     var x = c.getContext('2d'), i, j, a;
     x.translate(S / 2, S * 0.58); // origine un po' sotto il centro: la fuliggine sale verso l'alto
-    for (i = 0; i < 14; i++) { // alone irregolare
-      var rr = 30 + hash2(seed + i, 1) * 55, ox = (hash2(seed + i, 2) - 0.5) * 70, oy = (hash2(seed + i, 3) - 0.5) * 40 - hash2(seed + i, 4) * 25;
+    for (i = 0; i < 10; i++) { // alone irregolare
+      var rr = 20 + hash2(seed + i, 1) * 90;
+	  var ox = (hash2(seed + i, 2) - 0.5) * 80;
+	  var oy = (hash2(seed + i, 3) - 0.5) * 50 - hash2(seed + i, 4) * 25;
       var g = x.createRadialGradient(ox, oy, 0, ox, oy, rr);
-      g.addColorStop(0, 'rgba(8,6,5,0.55)'); g.addColorStop(0.6, 'rgba(10,8,7,0.28)'); g.addColorStop(1, 'rgba(10,8,7,0)');
-      x.fillStyle = g; x.beginPath(); x.arc(ox, oy, rr, 0, 6.283); x.fill();
+      g.addColorStop(0, 'rgba(30,30,30,0.75)'); 
+	  g.addColorStop(0.6, 'rgba(10,8,7,0.50)'); 
+	  g.addColorStop(1, 'rgba(10,8,7,0.10)');
+      x.fillStyle = g; 
+	  x.beginPath(); 
+	  x.arc(ox, oy, rr, 0, 6.283); 
+	  x.fill();
     }
-    for (i = 0; i < 9; i++) { // lingue di fuliggine verso l'alto
-      var lx = (hash2(seed + i, 5) - 0.5) * 130, len = 40 + hash2(seed + i, 6) * 55;
-      var lg = x.createLinearGradient(0, -10, 0, -10 - len); lg.addColorStop(0, 'rgba(8,6,5,0.5)'); lg.addColorStop(1, 'rgba(8,6,5,0)');
-      x.fillStyle = lg; x.beginPath(); x.ellipse(lx, -10 - len / 2, 6 + hash2(seed + i, 7) * 10, len / 2, 0, 0, 6.283); x.fill();
-    }
+	
     if (kind === 'crater') {
-      var pts = [];
-      for (i = 0; i < 14; i++) { a = i / 14 * 6.283; var rad = 24 + hash2(seed + i, 8) * 20; pts.push([Math.cos(a) * rad * 1.1, Math.sin(a) * rad * 0.9]); }
-      var poly = function() { x.beginPath(); pts.forEach(function(p, n) { if (n) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); };
-      poly(); x.fillStyle = '#0b0908'; x.fill();
-      x.save(); poly(); x.clip(); x.fillStyle = 'rgba(66,58,51,0.6)'; // mattoni scoperti nel buco
-      for (var by = -32; by < 32; by += 10) for (var bx = -44 + ((by / 10) & 1) * 10; bx < 44; bx += 20) x.fillRect(bx + 1, by + 1, 18, 8);
-      x.restore();
-      poly(); x.strokeStyle = 'rgba(128,117,104,0.85)'; x.lineWidth = 2.5; x.stroke(); // bordo scheggiato
-      x.strokeStyle = 'rgba(5,4,3,0.8)'; x.lineWidth = 1.6;
-      for (i = 0; i < 9; i++) { // crepe
-        a = hash2(seed + i, 10) * 6.283; var px = Math.cos(a) * 34, py = Math.sin(a) * 28;
+      x.strokeStyle = 'rgba(5,5,5,0.25)'; 
+	  x.lineWidth = 1.5;
+      for (i = 0; i < 10; i++) { // crepe
+        a = hash2(seed + i, 10) * 6.283; 
+		var px = Math.cos(a) * 40;
+		var py = Math.sin(a) * 40;
         x.beginPath(); x.moveTo(px, py);
-        for (j = 0; j < 3; j++) { a += (hash2(seed + i, 11 + j) - 0.5) * 0.9; px += Math.cos(a) * (10 + hash2(seed + i, 20 + j) * 12); py += Math.sin(a) * (10 + hash2(seed + i, 25 + j) * 12); x.lineTo(px, py); }
+        for (j = 0; j < 3; j++) { 
+			a += (hash2(seed + i, 11 + j) - 0.5) * 0.9; 
+			px += Math.cos(a) * (10 + hash2(seed + i, 20 + j) * 12); 
+			py += Math.sin(a) * (10 + hash2(seed + i, 25 + j) * 12); 
+			x.lineTo(px, py); }
         x.stroke();
-      }
-      for (i = 0; i < 16; i++) { // scheggiature
-        a = hash2(seed + i, 30) * 6.283; var pr = 45 + hash2(seed + i, 31) * 50;
-        x.fillStyle = 'rgba(8,6,5,0.75)'; x.beginPath(); x.arc(Math.cos(a) * pr, Math.sin(a) * pr * 0.9, 1.5 + hash2(seed + i, 32) * 3.5, 0, 6.283); x.fill();
       }
     }
     var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
@@ -8983,7 +8981,7 @@ weaponHolder.add(gatlingGroup);
     // Stanza 1 (Stanza iniziale del giocatore): [-2..2] x [-2..2]
 	//xxxxx
     carveRoom(-2, 2, -2, 2, 
-		//pickRoomTheme(),
+		pickRoomTheme(),
 		///wallThemes[Math.floor(Math.random() * wallThemes.length)],
 		//CELL_WALL_MOSS,
 		//CELL_WALL_BIG_STONE,
@@ -8991,7 +8989,7 @@ weaponHolder.add(gatlingGroup);
 		//CELL_WALL_DARK_SAND,
 		//CELL_WALL_WOOD,
 		//CELL_WALL_GREEN_ROCK,
-		CELL_WALL_RED_ROCK,
+		//CELL_WALL_RED_ROCK,
 		//CELL_WALL_SAND_ROCK,
 		999, 999, 0);
 
