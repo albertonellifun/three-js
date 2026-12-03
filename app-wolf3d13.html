@@ -4697,6 +4697,9 @@ function isValidDoorWallCell(gx, gz, dirX, dirZ) {
       // Math.floor: nelle stanze 4x4 il centro cade tra due celle; se e' occupato (colonne) spawnBoss cerca intorno
       spawnBoss(gridToWorldX(Math.floor((minX + maxX) / 2)), gridToWorldZ(Math.floor((minZ + maxZ) / 2)));
     }
+
+    // Barili di dinamite nelle stanze grosse
+    placeDynamiteBarrels(minX, maxX, minZ, maxZ);
   }
 
   // Le stanze possono essere senza guardie e/o senza cani
@@ -7153,7 +7156,7 @@ weaponHolder.add(gatlingGroup);
             propBounds.setFromObject(prop);
             var fireDx = Math.max(propBounds.min.x - f.x, 0, f.x - propBounds.max.x);
             var fireDz = Math.max(propBounds.min.z - f.z, 0, f.z - propBounds.max.z);
-            if (fireDx * fireDx + fireDz * fireDz < f.radius * f.radius) burnRoomProp(prop);
+            if (fireDx * fireDx + fireDz * fireDz < f.radius * f.radius) { if (prop.userData.propKind === 'dynamite') igniteDynamite(prop, 0.5); else burnRoomProp(prop); }
           }
         }
         for (var pd = 0; pd < propDebris.length; pd++) {
@@ -7575,6 +7578,7 @@ weaponHolder.add(gatlingGroup);
     }
 
     if (bestProp && bestPropHit.distance <= bestDogDist && bestPropHit.distance <= bestGuardDist) {
+      if (bestProp.userData.propKind === 'dynamite') { hitDynamite(bestProp, bestPropHit.point); return true; }
       breakRoomProp(bestProp, dir);
       return true;
     }
@@ -7795,7 +7799,7 @@ weaponHolder.add(gatlingGroup);
      MEGA BOSS "KOLOSS": guardia corazzata con doppio minigun, solo nelle stanze 5x5.
      E' una normale voce di `guards` (isBoss) cosi' minimappa, collisioni, morte e reset restano uguali.
      ============================================================================ */
-  var BOSS_ROOM_CHANCE = 0.75;    // probabilita' che una stanza 5x5 contenga il boss
+  var BOSS_ROOM_CHANCE = 0.75;     // probabilita' che una stanza 5x5 contenga il boss
   var BOSS_BULLET_CHANCE = 0.05;  // probabilita' che un proiettile sia efficace contro il boss
   var BOSS_SCALE = 1.35;
   var bossAssets = null;
@@ -7972,9 +7976,9 @@ weaponHolder.add(gatlingGroup);
   }
 
   // Colpo di proiettile sul boss: efficace solo con probabilita' BOSS_BULLET_CHANCE, altrimenti rimbalza.
-  function hitBoss(g, hx, hy, hz, dir) {
+  function hitBoss(g, hx, hy, hz, dir, chance) { // chance: probabilita' di abbattere il boss (default: proiettile)
     g.alerted = true;
-    if (Math.random() < BOSS_BULLET_CHANCE) {
+    if (Math.random() < (chance !== undefined ? chance : BOSS_BULLET_CHANCE)) {
       g.alive = false; g.burstLeft = 0; g.flashes[0].visible = g.flashes[1].visible = false;
       state.score += 1500; state.faceGrinTimer = 2.2; updateHUD();
       for (var p = 0; p < 3; p++) spawnDroppedPickup(g.x + Math.cos(p * 2.1) * 1.4, g.z + Math.sin(p * 2.1) * 1.4);
@@ -8088,6 +8092,266 @@ weaponHolder.add(gatlingGroup);
         goNextFloor();
         break;
       }
+    }
+  }
+
+  /* ============================================================================
+     BARILI DI DINAMITE: nelle stanze grosse (area >= DYNAMITE_MIN_AREA). Esplodono dopo DYNAMITE_HITS colpi;
+     fuoco (molotov, altre esplosioni) li innesca a catena. L'esplosione ferisce il giocatore, incendia guardie e
+     cani, rompe gli arredi vicini e ha una probabilita' (BOSS_EXPLOSION_CHANCE) di abbattere il boss.
+     ============================================================================ */
+  var DYNAMITE_MIN_AREA = 15;      // 4x4, 4x5, 5x4, 5x5
+  var DYNAMITE_HITS = 4;
+  var DYNAMITE_RADIUS = 5.0;
+  var DYNAMITE_MAX_DAMAGE = 75;    // al centro dell'esplosione, scende linearmente fino a 0 al bordo
+  var BOSS_EXPLOSION_CHANCE = 0.35;
+  var DYNAMITE_BLAST_CAP = 95;     // danno massimo al giocatore per esplosioni ravvicinate (finestra di 0.8 s)
+  var blastDmgWindow = { until: 0, total: 0 };
+  var dynamiteTex = null;
+  var blasts = [];                 // palle di fuoco in espansione
+
+  function makeDynamiteTexture() {
+    var W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+    var x = c.getContext('2d'), i, k;
+    var g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#b3281a'); g.addColorStop(1, '#7a170e');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    for (i = 0; i < 160; i++) { // venature
+      x.fillStyle = 'rgba(0,0,0,' + (0.05 + 0.1 * hash2(i, 2)) + ')';
+      x.fillRect(Math.floor(hash2(i, 1) * W), 0, 1 + Math.floor(hash2(i, 3) * 2), H);
+    }
+    [0, H - 26].forEach(function(by) { // fasce hazard in alto e in basso
+      x.save(); x.beginPath(); x.rect(0, by, W, 26); x.clip(); x.fillStyle = '#e8b400'; x.fillRect(0, by, W, 26); x.fillStyle = '#111';
+      for (k = -40; k < W + 40; k += 32) { x.beginPath(); x.moveTo(k, by + 26); x.lineTo(k + 16, by + 26); x.lineTo(k + 42, by); x.lineTo(k + 26, by); x.closePath(); x.fill(); }
+      x.restore();
+    });
+    x.fillStyle = '#2a2a2a'; x.fillRect(0, 62, W, 7); x.fillRect(0, H - 69, W, 7); // cerchi metallici
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '900 50px Impact, "Arial Black", sans-serif';
+    [128, 384].forEach(function(cx) { // scritta su due lati opposti (u = 0.25 e 0.75)
+      x.lineWidth = 7; x.strokeStyle = '#2b0500'; x.strokeText('DYNAMIT', cx, 112);
+      x.fillStyle = '#f6eed8'; x.fillText('DYNAMIT', cx, 112);
+      x.fillStyle = '#f6eed8'; x.fillRect(cx - 26, 150, 52, 26); x.fillStyle = '#b3281a'; x.fillRect(cx - 26, 159, 52, 8);
+      x.strokeStyle = '#2b0500'; x.lineWidth = 2; x.strokeRect(cx - 26, 150, 52, 26);
+      x.strokeStyle = '#ffcc33'; x.lineWidth = 3; x.beginPath(); x.moveTo(cx + 26, 163); x.quadraticCurveTo(cx + 44, 150, cx + 48, 138); x.stroke();
+      x.fillStyle = '#ff7a1a'; x.beginPath(); x.arc(cx + 49, 135, 6, 0, 6.283); x.fill(); // candelotto con miccia accesa
+    });
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  // Barile alto ~1 m. faceX/faceZ: punto verso cui girare la scritta (centro stanza).
+  function addDynamiteBarrel(wx, wz, faceX, faceZ) {
+    if (!dynamiteTex) dynamiteTex = makeDynamiteTexture();
+    var g = new THREE.Group(); g.position.set(wx, 0, wz);
+    var pts = [], n = 9, i, y;
+    for (i = 0; i < n; i++) { y = 0.95 * i / (n - 1); pts.push(new THREE.Vector2(0.29 + 0.07 * Math.sin(Math.PI * y / 0.95), y)); } // profilo a botte, y uniforme
+    var bodyMat = new THREE.MeshStandardMaterial({ map: dynamiteTex, roughness: 0.6, metalness: 0.15 });
+    var body = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), bodyMat); body.castShadow = true; body.receiveShadow = true; g.add(body);
+    var lid = new THREE.Mesh(new THREE.CircleGeometry(0.29, 20), new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.8 }));
+    lid.rotation.x = -Math.PI / 2; lid.position.y = 0.951; g.add(lid);
+    var fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6), new THREE.MeshBasicMaterial({ color: 0x1a1a1a })); fuse.position.y = 1.06; g.add(fuse);
+    var tip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff8a1a })); tip.position.y = 1.18; g.add(tip);
+    g.rotation.y = Math.atan2(-(faceZ - wz), faceX - wx) + (Math.random() - 0.5) * 0.7; // il lato +x del barile guarda la stanza
+    var u = g.userData;
+    u.propKind = 'dynamite'; u.hp = DYNAMITE_HITS; u.fuse = 0; u.flash = 0; u.wobble = 0; u.body = body; u.bodyMat = bodyMat;
+    u.obstacle = { x: wx, z: wz }; propObstacles.push(u.obstacle);
+    scene.add(g); roomProps.push(g);
+    return g;
+  }
+
+  function placeDynamiteBarrels(minX, maxX, minZ, maxZ) {
+    if ((maxX - minX - 1) * (maxZ - minZ - 1) < DYNAMITE_MIN_AREA) return;
+    var cx = Math.floor((minX + maxX) / 2), cz = Math.floor((minZ + maxZ) / 2), cells = [], dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (var gx = minX + 1; gx <= maxX - 1; gx++) for (var gz = minZ + 1; gz <= maxZ - 1; gz++) {
+      if (getCell(gx, gz) !== CELL_FLOOR || (gx === cx && gz === cz)) continue; // niente colonne, centro libero (boss)
+      var blocked = false;
+      for (var d = 0; d < 4; d++) { var nc = getCell(gx + dirs[d][0], gz + dirs[d][1]); if (nc === CELL_DOOR_CLOSED || nc === CELL_DOOR_OPEN) blocked = true; } // mai davanti alle porte
+      if (!blocked) cells.push([gx, gz]);
+    }
+    var clusters = Math.min(cells.length, 2 + (Math.random() < 0.5 ? 1 : 0));
+    var offs = [[0, 0], [0.8, 0.1], [0.4, 0.75]], fx = gridToWorldX(cx), fz = gridToWorldZ(cz);
+    for (var k = 0; k < clusters; k++) {
+      var pick = cells.splice(Math.floor(Math.random() * cells.length), 1)[0];
+      var bx = gridToWorldX(pick[0]) + (Math.random() - 0.5) * 1.6, bz = gridToWorldZ(pick[1]) + (Math.random() - 0.5) * 1.6;
+      var count = 1 + Math.floor(Math.random() * 3);
+      for (var n = 0; n < count; n++) {
+        var px = bx + offs[n][0], pz = bz + offs[n][1], free = isWalkable(px, pz, 0.4);
+        for (var gi = 0; gi < guards.length && free; gi++) if (guards[gi].alive && Math.hypot(guards[gi].x - px, guards[gi].z - pz) < 1.3) free = false;
+        if (free) addDynamiteBarrel(px, pz, fx, fz);
+      }
+    }
+  }
+
+  // Innesca la miccia: esplode dopo `delay` secondi (se gia' innescato tiene il tempo piu' breve).
+  function igniteDynamite(prop, delay) {
+    var u = prop.userData;
+    if (!(u.fuse > 0) || u.fuse > delay) u.fuse = delay;
+  }
+
+  // Un proiettile colpisce il barile: DYNAMITE_HITS colpi e salta (con breve miccia per vedere le scintille).
+  function hitDynamite(prop, point) {
+    var u = prop.userData;
+    if (u.fuse > 0) return;
+    u.hp--; u.flash = 0.08; u.wobble = 0.14;
+    spawnParticles(point.x, point.y, point.z, 0xffd060, 8, 5);
+    if (u.hp <= 0) u.fuse = 0.18;
+  }
+
+  function explodeDynamite(prop) {
+    if (roomProps.indexOf(prop) === -1) return;
+    var x = prop.position.x, z = prop.position.z, i, d;
+    breakRoomProp(prop, { x: 0, z: 0 }); // rimuove il barile e lancia i frammenti
+    spawnParticles(x, 0.8, z, 0xffb020, 40, 9); spawnParticles(x, 0.8, z, 0xff4400, 30, 7); spawnParticles(x, 0.8, z, 0x222222, 24, 5);
+    var ball = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.85, depthWrite: false }));
+    ball.position.set(x, 0.9, z); ball.scale.setScalar(0.4); scene.add(ball); blasts.push({ mesh: ball, t: 0 });
+    var scorch = new THREE.Mesh(bloodGeo, scorchMat);
+    scorch.rotation.x = -Math.PI / 2; scorch.rotation.z = Math.random() * 6.283; scorch.position.set(x, 0.013, z); scorch.scale.set(4.5, 4.5, 1);
+    scene.add(scorch); bloodStains.push(scorch);
+    createFire({ x: x, z: z, radius: 1.2, life: 4.0, count: 10, height: 1.1, minY: 0, maxY: 0.05 }); // incendio residuo
+    scorchWalls(x, z); // muri scottati e pezzi di parete staccati
+    d = Math.hypot(player.x - x, player.z - z);
+    if (d < 14) triggerScreenFlash('rgba(255,190,90,' + (0.6 * (1 - d / 14)).toFixed(2) + ')');
+    if (d < DYNAMITE_RADIUS && state.playing && !state.dead) {
+      // piu' barili che saltano insieme: tetto ai danni totali entro 0.8 s, cosi' un gruppo non uccide da pieno
+      var nowT = performance.now(), pd0 = Math.max(4, Math.round(DYNAMITE_MAX_DAMAGE * (1 - d / DYNAMITE_RADIUS)));
+      if (nowT > blastDmgWindow.until) { blastDmgWindow.until = nowT + 800; blastDmgWindow.total = 0; }
+      pd0 = Math.min(pd0, Math.max(0, DYNAMITE_BLAST_CAP - blastDmgWindow.total)); blastDmgWindow.total += pd0;
+      if (pd0 > 0) damagePlayer(pd0);
+    }
+    for (i = 0; i < guards.length; i++) {
+      var g = guards[i]; if (!g.alive) continue;
+      d = Math.hypot(g.x - x, g.z - z);
+      if (g.isBoss) { if (d < DYNAMITE_RADIUS + 1.5) hitBoss(g, g.x, 1.8, g.z, null, BOSS_EXPLOSION_CHANCE); }
+      else if (d < DYNAMITE_RADIUS) igniteGuard(g, x, z);
+    }
+    for (i = 0; i < dogs.length; i++) if (dogs[i].alive && Math.hypot(dogs[i].x - x, dogs[i].z - z) < DYNAMITE_RADIUS) igniteDog(dogs[i], x, z);
+    roomProps.slice().forEach(function(p) { // reazione a catena e arredi vicini
+      if (!p.userData.propKind) return;
+      var pd = Math.hypot(p.position.x - x, p.position.z - z);
+      if (p.userData.propKind === 'dynamite') { if (pd < DYNAMITE_RADIUS * 0.8) igniteDynamite(p, 0.12 + Math.random() * 0.25); }
+      else if (pd < 3.5) breakRoomProp(p, { x: (p.position.x - x) / (pd || 1), z: (p.position.z - z) / (pd || 1) });
+    });
+  }
+
+  /* ----------------------------------------------------------------------------
+     MURI SCOTTATI: l'esplosione annerisce le facce di parete vicine con decal procedurali
+     (fuliggine che sale + cratere scrostato con crepe) e stacca pezzi di intonaco che restano a terra.
+     ---------------------------------------------------------------------------- */
+  var SCORCH_RADIUS = 6.5;      // distanza massima (m) dall'esplosione alla faccia del muro
+  var MAX_SCORCH_DECALS = 48;
+  var scorchTex = null, scorchDecals = [], rubbleMats = null;
+
+  function makeScorchTexture(kind, seed) {
+    var S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+    var x = c.getContext('2d'), i, j, a;
+    x.translate(S / 2, S * 0.58); // origine un po' sotto il centro: la fuliggine sale verso l'alto
+    for (i = 0; i < 14; i++) { // alone irregolare
+      var rr = 30 + hash2(seed + i, 1) * 55, ox = (hash2(seed + i, 2) - 0.5) * 70, oy = (hash2(seed + i, 3) - 0.5) * 40 - hash2(seed + i, 4) * 25;
+      var g = x.createRadialGradient(ox, oy, 0, ox, oy, rr);
+      g.addColorStop(0, 'rgba(8,6,5,0.55)'); g.addColorStop(0.6, 'rgba(10,8,7,0.28)'); g.addColorStop(1, 'rgba(10,8,7,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(ox, oy, rr, 0, 6.283); x.fill();
+    }
+    for (i = 0; i < 9; i++) { // lingue di fuliggine verso l'alto
+      var lx = (hash2(seed + i, 5) - 0.5) * 130, len = 40 + hash2(seed + i, 6) * 55;
+      var lg = x.createLinearGradient(0, -10, 0, -10 - len); lg.addColorStop(0, 'rgba(8,6,5,0.5)'); lg.addColorStop(1, 'rgba(8,6,5,0)');
+      x.fillStyle = lg; x.beginPath(); x.ellipse(lx, -10 - len / 2, 6 + hash2(seed + i, 7) * 10, len / 2, 0, 0, 6.283); x.fill();
+    }
+    if (kind === 'crater') {
+      var pts = [];
+      for (i = 0; i < 14; i++) { a = i / 14 * 6.283; var rad = 24 + hash2(seed + i, 8) * 20; pts.push([Math.cos(a) * rad * 1.1, Math.sin(a) * rad * 0.9]); }
+      var poly = function() { x.beginPath(); pts.forEach(function(p, n) { if (n) x.lineTo(p[0], p[1]); else x.moveTo(p[0], p[1]); }); x.closePath(); };
+      poly(); x.fillStyle = '#0b0908'; x.fill();
+      x.save(); poly(); x.clip(); x.fillStyle = 'rgba(66,58,51,0.6)'; // mattoni scoperti nel buco
+      for (var by = -32; by < 32; by += 10) for (var bx = -44 + ((by / 10) & 1) * 10; bx < 44; bx += 20) x.fillRect(bx + 1, by + 1, 18, 8);
+      x.restore();
+      poly(); x.strokeStyle = 'rgba(128,117,104,0.85)'; x.lineWidth = 2.5; x.stroke(); // bordo scheggiato
+      x.strokeStyle = 'rgba(5,4,3,0.8)'; x.lineWidth = 1.6;
+      for (i = 0; i < 9; i++) { // crepe
+        a = hash2(seed + i, 10) * 6.283; var px = Math.cos(a) * 34, py = Math.sin(a) * 28;
+        x.beginPath(); x.moveTo(px, py);
+        for (j = 0; j < 3; j++) { a += (hash2(seed + i, 11 + j) - 0.5) * 0.9; px += Math.cos(a) * (10 + hash2(seed + i, 20 + j) * 12); py += Math.sin(a) * (10 + hash2(seed + i, 25 + j) * 12); x.lineTo(px, py); }
+        x.stroke();
+      }
+      for (i = 0; i < 16; i++) { // scheggiature
+        a = hash2(seed + i, 30) * 6.283; var pr = 45 + hash2(seed + i, 31) * 50;
+        x.fillStyle = 'rgba(8,6,5,0.75)'; x.beginPath(); x.arc(Math.cos(a) * pr, Math.sin(a) * pr * 0.9, 1.5 + hash2(seed + i, 32) * 3.5, 0, 6.283); x.fill();
+      }
+    }
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+
+  function spawnRubble(wx, wy, wz, vx, vy, vz) { // pezzo di muro: segue la fisica dei detriti degli arredi
+    if (!rubbleMats) rubbleMats = [0x57514a, 0x3a3631, 0x6b645a].map(function(col) { return new THREE.MeshStandardMaterial({ color: col, roughness: 1 }); });
+    if (propDebris.length >= MAX_PROP_DEBRIS) scene.remove(propDebris.shift().mesh);
+    var m = new THREE.Mesh(particleGeo, rubbleMats[Math.floor(Math.random() * 3)]), size = 0.07 + Math.random() * 0.13;
+    m.position.set(wx, wy, wz); m.scale.setScalar(size / 0.05); m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    propDebris.push({ mesh: m, vx: vx, vy: vy, vz: vz, radius: size / 2, kind: 'rubble', settled: false });
+  }
+
+  function scorchWalls(ex, ez) {
+    if (!scorchTex) scorchTex = [makeScorchTexture('soot', 11), makeScorchTexture('soot', 47), makeScorchTexture('crater', 23), makeScorchTexture('crater', 71)];
+    var gx0 = worldToGridX(ex), gz0 = worldToGridZ(ez), span = Math.ceil(SCORCH_RADIUS / CELL_SIZE) + 1;
+    var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], H = CELL_SIZE / 2, rubbleLeft = 14;
+    for (var gx = gx0 - span; gx <= gx0 + span; gx++) for (var gz = gz0 - span; gz <= gz0 + span; gz++) {
+      if (!isWallCellType(getCell(gx, gz))) continue;
+      var cx = gridToWorldX(gx), cz = gridToWorldZ(gz);
+      for (var d = 0; d < 4; d++) {
+        var nx = dirs[d][0], nz = dirs[d][1];
+        if (getCell(gx + nx, gz + nz) !== CELL_FLOOR) continue;           // solo facce che guardano un pavimento
+        var fx = cx + nx * H, fz = cz + nz * H;                           // centro della faccia
+        var dist = nx ? (ex - fx) * nx : (ez - fz) * nz;                  // distanza dal piano della faccia
+        if (dist < -0.05) continue;                                       // l'esplosione e' dietro la faccia
+        var along = nx ? ez - cz : ex - cx;                               // posizione lungo la faccia
+        var dd = Math.hypot(dist, Math.max(0, Math.abs(along) - H));
+        var k = 1 - dd / SCORCH_RADIUS;
+        if (k < 0.1) continue;
+        var size = 1.6 + 2.0 * k, half = size / 2;
+        var tc = Math.max(-(H - half), Math.min(H - half, along));        // il decal resta dentro la faccia
+        var px = nx ? fx : cx + tc, pz = nx ? cz + tc : fz, py = 1.25 + 0.3 * k;
+        var variant = Math.floor(Math.random() * 2), tex = scorchTex[(k > 0.45 ? 2 : 0) + variant];
+        var mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, opacity: Math.min(1, 0.35 + k * 0.9), depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        var decal = new THREE.Mesh(bloodGeo, mat);
+        decal.position.set(px + nx * 0.03, py, pz + nz * 0.03); decal.rotation.y = Math.atan2(nx, nz); decal.scale.set(size, size, 1);
+        scene.add(decal); scorchDecals.push(decal);
+        if (scorchDecals.length > MAX_SCORCH_DECALS) { var old = scorchDecals.shift(); scene.remove(old); old.material.dispose(); }
+        if (k > 0.5 && rubbleLeft > 0) { // polvere e pezzi staccati dalla parete
+          spawnParticles(px + nx * 0.2, 1.2, pz + nz * 0.2, 0x7a7266, 6, 3.0);
+          var cnt = Math.min(rubbleLeft, 3 + Math.floor(k * 4));
+          rubbleLeft -= cnt;
+          for (var r = 0; r < cnt; r++) {
+            var sp = (Math.random() - 0.5) * 3, out = 1.5 + Math.random() * 2.5;
+            spawnRubble(px + nx * 0.15, 0.4 + Math.random() * 1.8, pz + nz * 0.15, nx * out + nz * sp, 1 + Math.random() * 3, nz * out + nx * sp);
+          }
+        }
+      }
+    }
+  }
+
+  function clearWallScorch() {
+    for (var i = 0; i < scorchDecals.length; i++) { scene.remove(scorchDecals[i]); scorchDecals[i].material.dispose(); }
+    scorchDecals = [];
+  }
+
+  function updateBlasts(dt) {
+    var i, toBlow = [], now = performance.now();
+    for (i = 0; i < roomProps.length; i++) {
+      var p = roomProps[i], u = p.userData;
+      if (u.propKind !== 'dynamite') continue;
+      if (u.flash > 0) { u.flash -= dt; u.bodyMat.emissive.setHex(u.flash > 0 ? 0xff5a00 : 0x000000); }
+      if (u.wobble > 0.002) { u.wobble *= Math.pow(0.02, dt); u.body.rotation.z = Math.sin(now * 0.05) * u.wobble; }
+      if (u.fuse > 0) {
+        u.fuse -= dt;
+        u.bodyMat.emissive.setHex(Math.sin(now * 0.06) > 0 ? 0xff3300 : 0x220000); // lampeggia prima di saltare
+        if (u.fuse <= 0) toBlow.push(p);
+      }
+    }
+    toBlow.forEach(explodeDynamite);
+    for (i = blasts.length - 1; i >= 0; i--) {
+      var b = blasts[i]; b.t += dt;
+      var k = b.t / 0.4;
+      if (k >= 1) { scene.remove(b.mesh); blasts.splice(i, 1); continue; }
+      b.mesh.scale.setScalar(0.4 + k * 3.6); b.mesh.material.opacity = 0.85 * (1 - k);
     }
   }
 
@@ -8660,6 +8924,9 @@ weaponHolder.add(gatlingGroup);
     state.floor = carry ? (state.floor || 1) + 1 : 1;
     for (var eb = 0; eb < exitButtons.length; eb++) scene.remove(exitButtons[eb].group);
     exitButtons = [];
+    for (var bl = 0; bl < blasts.length; bl++) scene.remove(blasts[bl].mesh);
+    blasts = [];
+    clearWallScorch();
     // Pulisci eventuale stato precedente
     while (worldMeshes.children.length > 0) {
       worldMeshes.remove(worldMeshes.children[0]);
@@ -9444,6 +9711,7 @@ for (var c = 0; c < chandeliers.length; c++) {
     }
 
     updateExitButtons();
+    updateBlasts(dt);
 
     // Aggiornamento Cani Pastori Tedeschi (AI corsa veloce, morso, caduta)
     for (var dIdx = 0; dIdx < dogs.length; dIdx++) {
