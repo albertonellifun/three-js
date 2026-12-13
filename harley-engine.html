@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V-Twin 45° in sezione</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#171b21;color:#e8e4dc;font:13px system-ui,sans-serif}
+canvas{display:block;touch-action:none}
+header{position:fixed;left:14px;top:10px;pointer-events:none}
+h1{margin:0 0 6px;font:600 20px Georgia,serif}
+#ui{position:fixed;left:10px;right:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#222831e6;padding:10px;border-radius:6px}
+button{background:#e8772e;border:0;border-radius:4px;padding:6px 12px;font:inherit;cursor:pointer;color:#111}
+</style>
+</head>
+<body>
+<header><h1>V-Twin 45° in sezione</h1><div id="info"></div></header>
+<div id="ui">
+  <button id="play">Pausa</button>
+  <label>Velocità <input id="speed" type="range" min="0" max="50" step="0.5" value="5"></label>
+  <label>Angolo motore <input id="ang" type="range" min="0" max="720" value="0"></label>
+  <label><input id="cyl" type="checkbox" checked> Cilindri</label>
+  <label><input id="fly" type="checkbox" checked> Volano anteriore</label>
+  <label><input id="gas" type="checkbox" checked> Gas</label>
+  <label><input id="sound" type="checkbox" checked> Audio scoppio</label>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.151.3/build/three.min.js"></script>
+<script>
+'use strict';
+const D = Math.PI / 180, V3 = THREE.Vector3, Z = new V3(0,0,1), Y = new V3(0,1,0);
+const R = 5.4, L = 18.9, BORE = 4.45, HEAD = 27.5;          // cm
+const H = 1.0, RATIO = 1.6, CAMY = 12, BASE = 1.8, ROLL = .6; // distribuzione
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x171b21);
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 1000);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x333844, .9));
+[[30,50,60,.8],[-50,20,-30,.5]].forEach(p => {
+  const l = new THREE.DirectionalLight(0xffffff, p[3]); l.position.set(p[0],p[1],p[2]); scene.add(l);
+});
+
+const mat = (color, o) => new THREE.MeshStandardMaterial(Object.assign({color, metalness:.55, roughness:.4}, o));
+const steel = mat(0xb9c0c8), dark = mat(0x59616b), brass = mat(0xc79a45), alu = mat(0xe3e3df), orange = mat(0xe8772e);
+const ghost = (c, op) => mat(c, {transparent:true, opacity:op, depthWrite:false, side:THREE.DoubleSide});
+const flyMat = mat(0x6d747d, {transparent:true, opacity:.35, depthWrite:false});
+
+function add(parent, geo, m, x=0, y=0, z=0) {
+  const o = new THREE.Mesh(geo, m); o.position.set(x,y,z); parent.add(o); return o;
+}
+const cylY = (r, h, seg=32, open=false) => new THREE.CylinderGeometry(r, r, h, seg, 1, open);
+const cylZ = (r, h, seg=32) => cylY(r, h, seg).rotateX(Math.PI/2);
+const unit = (r) => cylY(r, 1, 12);
+function span(mesh, a, b) {
+  const d = b.clone().sub(a);
+  mesh.position.copy(a).addScaledVector(d, .5);
+  mesh.scale.y = d.length();
+  mesh.quaternion.setFromUnitVectors(Y, d.normalize());
+}
+function extrude(pts, depth) {
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {depth, bevelEnabled:false});
+  g.translate(0, 0, -depth/2); return g;
+}
+function gear(n, r, depth) {
+  const pts = [];
+  for (let i = 0; i < n; i++) [[-.3,-.35],[-.15,.35],[.15,.35],[.3,-.35]].forEach(([a,h]) => {
+    const t = (i + a) * 2*Math.PI/n;
+    pts.push(new THREE.Vector2((r+h)*Math.cos(t), (r+h)*Math.sin(t)));
+  });
+  return extrude(pts, depth);
+}
+
+// ---- sintesi audio scoppio (Web Audio API) ----
+let audioCtx = null, noiseBuffer = null, distortionCurve = null, masterGain = null, activeVoices = 0;
+const MAX_VOICES = 14;
+
+function makeDistortionCurve(amount = 45) {
+  const n = 256, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
+  }
+  return curve;
+}
+
+function ensureAudio() {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    audioCtx = new Ctx();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.85;
+    masterGain.connect(audioCtx.destination);
+    distortionCurve = makeDistortionCurve(45);
+    const len = Math.floor(audioCtx.sampleRate * 0.25);
+    noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+
+function triggerExplosion(side, rpm) {
+  if (!document.getElementById('sound').checked) return;
+  if (activeVoices >= MAX_VOICES) return;
+  const ctx = ensureAudio();
+  if (!ctx || ctx.state !== 'running') return;
+
+  const now = ctx.currentTime;
+  // Adatta durata e guadagno in base agli RPM così resta udibile e pulito anche > 2000 RPM
+  const highRpmFactor = Math.min(1, Math.max(0, (rpm - 600) / 3000));
+  const blastDur = 0.15 * (1 - 0.55 * highRpmFactor);
+  const subDur = 0.22 * (1 - 0.55 * highRpmFactor);
+  const gainScale = Math.max(0.32, Math.min(1.05, 1.0 - highRpmFactor * 0.55));
+  const jitter = (side > 0 ? 1.0 : 0.93) * (0.96 + Math.random() * 0.08);
+
+  activeVoices++;
+
+  // 1. Scoppio / raffica di combustione
+  const blast = ctx.createBufferSource();
+  blast.buffer = noiseBuffer;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 1.1;
+  bp.frequency.setValueAtTime(950 * jitter, now);
+  bp.frequency.exponentialRampToValueAtTime(160 * jitter, now + blastDur * 0.88);
+
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = distortionCurve;
+  shaper.oversample = '2x';
+
+  const blastGain = ctx.createGain();
+  blastGain.gain.setValueAtTime(0.001, now);
+  blastGain.gain.linearRampToValueAtTime(0.8 * gainScale, now + 0.002);
+  blastGain.gain.exponentialRampToValueAtTime(0.001, now + blastDur);
+
+  blast.connect(bp); bp.connect(shaper); shaper.connect(blastGain); blastGain.connect(masterGain);
+  blast.start(now); blast.stop(now + blastDur + 0.01);
+
+  // 2. Onda d'urto profonda
+  const sub = ctx.createOscillator();
+  const subGain = ctx.createGain();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(82 * jitter, now);
+  sub.frequency.exponentialRampToValueAtTime(28 * jitter, now + subDur * 0.92);
+
+  subGain.gain.setValueAtTime(0.001, now);
+  subGain.gain.linearRampToValueAtTime(0.75 * gainScale, now + 0.005);
+  subGain.gain.exponentialRampToValueAtTime(0.001, now + subDur);
+
+  sub.connect(subGain); subGain.connect(masterGain);
+  sub.start(now); sub.stop(now + subDur + 0.01);
+
+  sub.onended = () => {
+    activeVoices = Math.max(0, activeVoices - 1);
+  };
+}
+
+['pointerdown', 'keydown'].forEach(ev => {
+  window.addEventListener(ev, () => ensureAudio(), {passive:true});
+});
+
+// ---- albero motore e volani ----
+const crank = new THREE.Group(); scene.add(crank);
+const flyFront = new THREE.Group(); crank.add(flyFront);
+[-2.8, 2.8].forEach(z => {
+  const g = z > 0 ? flyFront : crank, m = z > 0 ? flyMat : dark;
+  add(g, cylZ(10.3, 1.6, 64), m, 0, 0, z);
+  add(g, new THREE.TorusGeometry(10.3, .25, 8, 64), steel, 0, 0, z);
+  const s = new THREE.Shape(); s.absarc(0, 0, 9.6, 200*D, 340*D); s.absarc(0, 0, 5.5, 340*D, 200*D, true);
+  add(g, new THREE.ExtrudeGeometry(s, {depth:.5, bevelEnabled:false}), m, 0, 0, z > 0 ? z+.8 : z-1.3);
+});
+add(crank, cylZ(1.5, 7.4), brass, 0, R, 0);             // perno di biella
+add(crank, cylZ(1.3, 9), steel, 0, 0, -8);              // albero primario (sx)
+add(crank, cylZ(1.1, 4.4), steel, 0, 0, 5.4);           // albero distribuzione (dx)
+const pinion = add(crank, gear(20, 4, .8), brass, 0, 0, 6.8);
+pinion.rotation.z = Math.PI/2;
+
+// ---- camma unica a 4 lobi ----
+const cam = new THREE.Group(); cam.position.set(0, CAMY, 0); scene.add(cam);
+add(cam, cylZ(.8, 6.6), steel, 0, 0, 8.8);
+add(cam, gear(40, 8, .7), ghost(0xc79a45, .55), 0, 0, 6.8).rotation.z = -Math.PI/2 + Math.PI/40;
+
+// ---- valvole: fasi in gradi, 0 = PMS di scoppio ----
+const bump = (p, a, b) => p > a && p < b ? Math.sin(Math.PI*(p-a)/(b-a))**2 : 0;
+const lift = (type, p) => type === 'ex' ? bump(p, 135, 380) : bump(p, 340, 585);
+const mod = (a, n) => ((a % n) + n) % n;
+
+const cylinders = [], finsGroup = new THREE.Group(); scene.add(finsGroup);
+const followers = [];
+[ {name:'Anteriore',  side:1,  fire:382.5, gam:{ex:35, in:68},   camZ:{ex:11.4, in:10}},
+  {name:'Posteriore', side:-1, fire:697.5, gam:{ex:145, in:112}, camZ:{ex:7.8, in:8.9}} ].forEach(c => {
+  c.prevPhi = null;
+  const rot = -c.side * 22.5*D;
+  const g = new THREE.Group(); g.rotation.z = rot; scene.add(g);
+  const shell = new THREE.Group(); shell.rotation.z = rot; finsGroup.add(shell);
+  add(shell, cylY(BORE+.15, 15, 48, true), ghost(0x9fc4e0, .18), 0, 21);
+  for (let y = 16; y <= 28; y += 1.5)
+    add(shell, new THREE.TorusGeometry(BORE+.3 + (y-16)*.11, .18, 6, 48).rotateX(Math.PI/2), dark, 0, y);
+  add(shell, cylY(BORE+1.4, 4, 48, true), ghost(0xaab4be, .14), 0, 30.5);
+
+  c.piston = new THREE.Group(); g.add(c.piston);
+  add(c.piston, cylY(BORE, 2.6), alu, 0, 1.9);
+  [2.5, 1.9, 1.3].forEach(y => add(c.piston, new THREE.TorusGeometry(BORE, .1, 6, 48).rotateX(Math.PI/2), dark, 0, y));
+  add(c.piston, cylY(BORE-.1, 2.8, 32, true), ghost(0xe3e3df, .55), 0, -.8);
+  add(c.piston, cylZ(1, 8), steel);
+
+  c.rod = new THREE.Group(); scene.add(c.rod);
+  const rm = c.side > 0 ? steel : orange;
+  (c.side > 0 ? [0] : [-1.15, 1.15]).forEach(z => {
+    add(c.rod, new THREE.BoxGeometry(1.3, L-3, .8), rm, 0, L/2, z);
+    add(c.rod, new THREE.TorusGeometry(2, .5, 10, 32), rm, 0, 0, z);
+    add(c.rod, new THREE.TorusGeometry(1.35, .4, 10, 24), rm, 0, L, z);
+  });
+
+  c.gasMat = ghost(0xffffff, .4);
+  c.gas = add(g, cylY(BORE-.15, 1), c.gasMat);
+  add(g, cylY(.45, 3), alu, 0, 31);
+  c.spark = add(g, new THREE.IcosahedronGeometry(1.1), new THREE.MeshBasicMaterial({color:0xfff3a0}), 0, 28.9);
+  c.light = new THREE.PointLight(0xff8a30, 0, 30); c.light.position.y = 29; g.add(c.light);
+
+  c.valves = ['in', 'ex'].map(type => {
+    const s = type === 'ex' ? c.side : -c.side;
+    const holder = new THREE.Group(); holder.position.set(s*2.1, 28.7, 0); holder.rotation.z = -s*16*D; g.add(holder);
+    const v = new THREE.Group(); holder.add(v);
+    const vm = type === 'ex' ? mat(0xd0604a) : mat(0x5b9bd5);
+    add(v, new THREE.CylinderGeometry(.5, type === 'in' ? 2 : 1.75, .6, 32), vm);
+    add(v, cylY(.3, 6), vm, 0, 3.2);
+    add(v, cylY(.8, .25), steel, 0, 6);
+    const spring = [];
+    for (let i = 0; i <= 120; i++) spring.push(new V3(.7*Math.cos(i*.314), i/120*3, .7*Math.sin(i*.314)));
+    const sp = add(holder, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spring), 120, .13, 6), steel, 0, 2.8);
+
+    const tx = s*(2.1 + 6.2*Math.sin(16*D)), ty = 28.7 + 6.2*Math.cos(16*D), px = s*1.5, mx = (tx+px)/2;
+    const rocker = new THREE.Group(); rocker.position.set(mx, ty, 4.3); g.add(rocker);
+    const bar = add(rocker, unit(.45), orange);
+    span(bar, new V3(tx-mx, 0, -4.3), new V3(px-mx, 0, 2.7));
+    add(rocker, new THREE.CylinderGeometry(.75, .75, 2.6, 20).rotateZ(Math.PI/2), steel);
+
+    const gam = c.gam[type]*D, z = c.camZ[type], pts = [];
+    for (let i = 0; i < 360; i++) {
+      const alpha = i * D;
+      const phiAtContact = 2 * (gam - alpha) / D;
+      const r = BASE + H * lift(type, mod(phiAtContact - c.fire, 720));
+      pts.push(new THREE.Vector2(r * Math.cos(alpha), r * Math.sin(alpha)));
+    }
+    add(cam, extrude(pts, .8), type === 'ex' ? mat(0xd0604a) : mat(0x5b9bd5), 0, 0, z);
+    const f = {c, type, z, e:new V3(Math.cos(gam), Math.sin(gam), 0), rot, px, ty, rocker,
+      tappet:add(scene, unit(.6), steel), rodm:add(scene, unit(.28), alu),
+      roller:add(scene, cylZ(ROLL, .8, 20), brass)};
+    followers.push(f);
+    return {type, v, sp};
+  });
+  cylinders.push(c);
+});
+
+// carter e collettore di aspirazione
+add(scene, new THREE.TorusGeometry(11.6, .5, 8, 80), dark, 0, 0, -4.4);
+add(finsGroup, cylZ(2.6, 4), dark, 0, 33, -3);
+[-1, 1].forEach(s => span(add(finsGroup, unit(.9), dark), new V3(0, 33, -3), new V3(s*9.3, 30, 0)));
+
+// ---- animazione ----
+const $ = id => document.getElementById(id);
+let phi = 0, playing = true, last = performance.now();
+const PHASES = [['scoppio',0xff6a1a], ['scarico',0x8a8a8a], ['aspirazione',0x3fa9f5], ['compressione',0xf2c531]];
+
+function update() {
+  const a = phi*D;
+  crank.rotation.z = -a;
+  cam.rotation.z = a/2;
+  const pin = new V3(R*Math.sin(a), R*Math.cos(a), 0);
+  const spd = +$('speed').value;
+  const rpm = playing ? Math.round(spd * 60) : 0;
+  let text = '';
+
+  cylinders.forEach(c => {
+    const beta = c.side*22.5*D, d = a - beta;
+    const s = R*Math.cos(d) + Math.sqrt(L*L - (R*Math.sin(d))**2);
+    c.piston.position.y = s;
+    const top = new V3(Math.sin(beta)*s, Math.cos(beta)*s, 0), v = top.clone().sub(pin).normalize();
+    c.rod.position.copy(pin);
+    c.rod.quaternion.setFromUnitVectors(Y, v);
+    const p = mod(phi - c.fire, 720), i = Math.floor(p/180), crown = s + 3.2, h = 29 - crown;
+
+    // Conteggio esatto degli attraversamenti di scoppio (p = 0 mod 720) anche a grandi passi angolari (> 2000 RPM)
+    if (playing && spd > 0 && c.prevPhi !== null) {
+      const stepPhi = mod(phi - c.prevPhi, 720);
+      if (stepPhi > 0) {
+        const prevPhase = mod(phi - stepPhi - c.fire, 720);
+        const crossings = Math.floor((prevPhase + stepPhi) / 720);
+        for (let k = 0; k < crossings; k++) {
+          triggerExplosion(c.side, rpm);
+        }
+      }
+    }
+    c.prevPhi = phi;
+
+    c.gas.position.y = crown + h/2; c.gas.scale.y = h;
+    c.gas.visible = $('gas').checked;
+    c.gasMat.color.setHex(PHASES[i][1]); c.gasMat.emissive.setHex(i === 0 ? 0x992200 : 0);
+    c.gasMat.opacity = i === 3 ? .2 + .45*(p-540)/180 : i === 0 ? .8 - .45*p/180 : .3;
+    const fire = p < 25 || p > 710;
+    c.spark.visible = fire; c.light.intensity = p < 90 ? 3*(1 - p/90) : 0;
+    c.valves.forEach(o => {
+      const l = lift(o.type, p)*H*RATIO;
+      o.v.position.y = -l; o.sp.scale.y = 1 - l/3;
+    });
+    text += `<div>${c.name}: <b style="color:#${PHASES[i][1].toString(16).padStart(6,'0')}">${PHASES[i][0]}</b></div>`;
+  });
+
+  followers.forEach(f => {
+    const h = H*lift(f.type, mod(phi - f.c.fire, 720));
+    const base = new V3(0, CAMY, f.z);
+    const rc = base.clone().addScaledVector(f.e, BASE + ROLL + h);
+    const top = base.clone().addScaledVector(f.e, BASE + ROLL + h + 3);
+    f.roller.position.copy(rc);
+    span(f.tappet, rc, top);
+    const ang = -Math.asin(h*RATIO/4.3);
+    f.rocker.rotation.x = ang;
+    const end = new V3(f.px, f.ty - 2.7*Math.sin(ang), 4.3 + 2.7*Math.cos(ang)).applyAxisAngle(Z, f.rot);
+    span(f.rodm, top, end);
+  });
+
+  $('info').innerHTML = `<div><b>${rpm} RPM</b></div>` + text + `<div>Manovella ${Math.floor(phi)}° / 720°</div>`;
+}
+
+// ---- camera: trascina, rotella o pizzico ----
+let th = .35, ph = 1.45, dist = 80, pinch = 0;
+const target = new V3(0, 14, 0), ptr = new Map(), el = renderer.domElement;
+function place() {
+  camera.position.setFromSphericalCoords(dist * Math.max(1, .85/camera.aspect), ph, th).add(target);
+  camera.lookAt(target);
+}
+const zoom = k => dist = Math.min(180, Math.max(25, dist*k));
+el.onpointerdown = e => { el.setPointerCapture(e.pointerId); ptr.set(e.pointerId, e); };
+el.onpointerup = el.onpointercancel = e => { ptr.delete(e.pointerId); pinch = 0; };
+el.onpointermove = e => {
+  const o = ptr.get(e.pointerId); if (!o) return;
+  ptr.set(e.pointerId, e);
+  if (ptr.size === 1) {
+    th -= (e.clientX - o.clientX)*.007;
+    ph = Math.min(3, Math.max(.15, ph - (e.clientY - o.clientY)*.007));
+  } else {
+    const [p, q] = [...ptr.values()], d = Math.hypot(p.clientX-q.clientX, p.clientY-q.clientY);
+    if (pinch) zoom(pinch/d); pinch = d;
+  }
+};
+el.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.08 : .92); }, {passive:false});
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+const toggle = v => { playing = v; $('play').textContent = v ? 'Pausa' : 'Avvia'; };
+$('play').onclick = () => { ensureAudio(); toggle(!playing); };
+$('ang').oninput = e => { toggle(false); phi = +e.target.value % 720; };
+$('cyl').onchange = e => finsGroup.visible = e.target.checked;
+$('fly').onchange = e => flyFront.visible = e.target.checked;
+
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(.05, (now - last)/1000); last = now;
+  if (playing) { phi = mod(phi + dt*360*+$('speed').value, 720); $('ang').value = phi; }
+  update(); place();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
