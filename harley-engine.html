@@ -11,17 +11,19 @@ header{position:fixed;left:14px;top:10px;pointer-events:none}
 h1{margin:0 0 6px;font:600 20px Georgia,serif}
 #ui{position:fixed;left:10px;right:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#222831e6;padding:10px;border-radius:6px}
 button{background:#e8772e;border:0;border-radius:4px;padding:6px 12px;font:inherit;cursor:pointer;color:#111}
+#speed{width:500px;}
 </style>
 </head>
 <body>
 <header><h1>V-Twin 45° in sezione</h1><div id="info"></div></header>
 <div id="ui">
   <button id="play">Pausa</button>
-  <label>Velocità <input id="speed" type="range" min="0" max="50" step="0.5" value="5"></label>
+  <label>Velocità <input id="speed" type="range" min="0" max="1000" step="1" value="225"></label>
   <label>Angolo motore <input id="ang" type="range" min="0" max="720" value="0"></label>
   <label><input id="cyl" type="checkbox" checked> Cilindri</label>
   <label><input id="fly" type="checkbox" checked> Volano anteriore</label>
   <label><input id="gas" type="checkbox" checked> Gas</label>
+  <label><input id="exh" type="checkbox" checked> Scarichi</label>
   <label><input id="sound" type="checkbox" checked> Audio scoppio</label>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.151.3/build/three.min.js"></script>
@@ -73,13 +75,14 @@ function gear(n, r, depth) {
 }
 
 // ---- sintesi audio scoppio (Web Audio API) ----
-let audioCtx = null, noiseBuffer = null, distortionCurve = null, masterGain = null, activeVoices = 0;
+let audioCtx = null, noiseBuffer = null, distortionCurve = null, masterGain = null, voices = [];   // voices: istante di fine di ogni voce attiva
 const MAX_VOICES = 14;
 
 function makeDistortionCurve(amount = 45) {
-  const n = 256, curve = new Float32Array(n);
+  // n dispari: il campione centrale vale esattamente 0, quindi silenzio in = silenzio out
+  const n = 257, curve = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    const x = (i * 2) / n - 1;
+    const x = (i * 2) / (n - 1) - 1;
     curve[i] = ((3 + amount) * x * 20 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
   }
   return curve;
@@ -99,25 +102,17 @@ function ensureAudio() {
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
   }
-  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
   return audioCtx;
 }
 
-function triggerExplosion(side, rpm) {
-  if (!document.getElementById('sound').checked) return;
-  if (activeVoices >= MAX_VOICES) return;
-  const ctx = ensureAudio();
-  if (!ctx || ctx.state !== 'running') return;
+// Gli scoppi sono sintetizzati una sola volta in buffer: in riproduzione bastano 2 nodi per colpo
+let banco = null, rendering = false;
 
-  const now = ctx.currentTime;
-  // Adatta durata e guadagno in base agli RPM così resta udibile e pulito anche > 2000 RPM
-  const highRpmFactor = Math.min(1, Math.max(0, (rpm - 600) / 3000));
-  const blastDur = 0.15 * (1 - 0.55 * highRpmFactor);
-  const subDur = 0.22 * (1 - 0.55 * highRpmFactor);
-  const gainScale = Math.max(0.32, Math.min(1.05, 1.0 - highRpmFactor * 0.55));
-  const jitter = (side > 0 ? 1.0 : 0.93) * (0.96 + Math.random() * 0.08);
-
-  activeVoices++;
+function renderScoppio(sampleRate, jitter) {
+  const Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new Off(1, Math.ceil(sampleRate * 0.23), sampleRate);
+  const blastDur = 0.15, subDur = 0.22;
 
   // 1. Scoppio / raffica di combustione
   const blast = ctx.createBufferSource();
@@ -125,42 +120,74 @@ function triggerExplosion(side, rpm) {
   const bp = ctx.createBiquadFilter();
   bp.type = 'bandpass';
   bp.Q.value = 1.1;
-  bp.frequency.setValueAtTime(950 * jitter, now);
-  bp.frequency.exponentialRampToValueAtTime(160 * jitter, now + blastDur * 0.88);
-
+  bp.frequency.setValueAtTime(950 * jitter, 0);
+  bp.frequency.exponentialRampToValueAtTime(160 * jitter, blastDur * 0.88);
   const shaper = ctx.createWaveShaper();
   shaper.curve = distortionCurve;
-  shaper.oversample = '2x';
-
+  shaper.oversample = '2x';                     // ora costa solo una volta
   const blastGain = ctx.createGain();
-  blastGain.gain.setValueAtTime(0.001, now);
-  blastGain.gain.linearRampToValueAtTime(0.8 * gainScale, now + 0.002);
-  blastGain.gain.exponentialRampToValueAtTime(0.001, now + blastDur);
-
-  blast.connect(bp); bp.connect(shaper); shaper.connect(blastGain); blastGain.connect(masterGain);
-  blast.start(now); blast.stop(now + blastDur + 0.01);
+  blastGain.gain.setValueAtTime(0.001, 0);
+  blastGain.gain.linearRampToValueAtTime(0.8, 0.002);
+  blastGain.gain.exponentialRampToValueAtTime(0.001, blastDur);
+  blast.connect(bp); bp.connect(shaper); shaper.connect(blastGain); blastGain.connect(ctx.destination);
+  blast.start(0); blast.stop(blastDur);
 
   // 2. Onda d'urto profonda
-  const sub = ctx.createOscillator();
-  const subGain = ctx.createGain();
-  sub.type = 'sine';
-  sub.frequency.setValueAtTime(82 * jitter, now);
-  sub.frequency.exponentialRampToValueAtTime(28 * jitter, now + subDur * 0.92);
+  const sub = ctx.createOscillator(), subGain = ctx.createGain();
+  sub.frequency.setValueAtTime(82 * jitter, 0);
+  sub.frequency.exponentialRampToValueAtTime(28 * jitter, subDur * 0.92);
+  subGain.gain.setValueAtTime(0.001, 0);
+  subGain.gain.linearRampToValueAtTime(0.75, 0.005);
+  subGain.gain.exponentialRampToValueAtTime(0.001, subDur);
+  sub.connect(subGain); subGain.connect(ctx.destination);
+  sub.start(0); sub.stop(subDur);
 
-  subGain.gain.setValueAtTime(0.001, now);
-  subGain.gain.linearRampToValueAtTime(0.75 * gainScale, now + 0.005);
-  subGain.gain.exponentialRampToValueAtTime(0.001, now + subDur);
-
-  sub.connect(subGain); subGain.connect(masterGain);
-  sub.start(now); sub.stop(now + subDur + 0.01);
-
-  sub.onended = () => {
-    activeVoices = Math.max(0, activeVoices - 1);
-  };
+  return ctx.startRendering();
 }
 
-['pointerdown', 'keydown'].forEach(ev => {
+function preparaBanco() {
+  if (banco || rendering) return;
+  rendering = true;
+  // 3 varianti per cilindro: anteriore (0-2) e posteriore (3-5)
+  const jitters = [0.96, 1, 1.04, 0.89, 0.93, 0.97];
+  Promise.all(jitters.map(j => renderScoppio(audioCtx.sampleRate, j)))
+    .then(b => banco = b)
+    .catch(e => console.error('Audio:', e))
+    .finally(() => rendering = false);
+}
+
+function triggerExplosion(side, rpm) {
+  if (!document.getElementById('sound').checked) return;
+  const ctx = ensureAudio();
+  if (!ctx || ctx.state !== 'running') return;
+  if (!banco) { preparaBanco(); return; }
+
+  const now = ctx.currentTime;
+  voices = voices.filter(end => end > now);        // non dipende da onended
+  if (voices.length >= MAX_VOICES) return;
+
+  // Ad alti RPM colpo più corto e più piano
+  const hi = Math.min(1, Math.max(0, (rpm - 600) / 3000));
+  const gain = 1 - 0.55 * hi;
+  const src = ctx.createBufferSource(), g = ctx.createGain();
+  src.buffer = banco[(side > 0 ? 0 : 3) + Math.floor(Math.random() * 3)];
+  const dur = src.buffer.duration * (1 - 0.55 * hi);
+  g.gain.setValueAtTime(gain, now);
+  g.gain.setValueAtTime(gain, now + dur * 0.7);
+  g.gain.linearRampToValueAtTime(0, now + dur);
+  src.connect(g); g.connect(masterGain);
+  src.onended = () => { src.disconnect(); g.disconnect(); };
+  src.start(now); src.stop(now + dur);
+  voices.push(now + dur);
+}
+
+// su touch lo sblocco audio avviene a pointerup/touchend, non a pointerdown
+['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(ev => {
   window.addEventListener(ev, () => ensureAudio(), {passive:true});
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audioCtx) ensureAudio();
 });
 
 // ---- albero motore e volani ----
@@ -262,18 +289,76 @@ add(scene, new THREE.TorusGeometry(11.6, .5, 8, 80), dark, 0, 0, -4.4);
 add(finsGroup, cylZ(2.6, 4), dark, 0, 33, -3);
 [-1, 1].forEach(s => span(add(finsGroup, unit(.9), dark), new V3(0, 33, -3), new V3(s*9.3, 30, 0)));
 
+// ---- scarichi: un tubo per cilindro, sul lato distribuzione, con fumo ----
+const exhaust = new THREE.Group(); scene.add(exhaust);
+const chrome = mat(0xd9dee5, {metalness:.7, roughness:.25});
+const tips = [
+  [[16.9,25.5,0],[20,23.8,2.5],[21.5,15,6.5],[20.5,1,8],[14,-11,8],[2,-14,8],[-14,-14,8],[-30,-14,8]],     // anteriore
+  [[-16.9,25.5,0],[-20,23.8,2.5],[-21.5,16,6],[-21.5,1,8],[-23,-7,8],[-26,-9.5,8],[-30,-9.5,8]]           // posteriore
+].map(list => {
+  const pts = list.map(q => new V3(...q)), tip = pts[pts.length-1];
+  add(exhaust, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 1.3, 16), chrome);
+  add(exhaust, new THREE.CircleGeometry(1.3, 24).rotateY(-Math.PI/2), mat(0x111111), tip.x, tip.y, tip.z);
+  add(exhaust, new THREE.TorusGeometry(1.3, .25, 8, 24).rotateY(Math.PI/2), chrome, tip.x, tip.y, tip.z);
+  return tip;
+});
+
+// particelle in un solo draw call; age va da 0 (appena emessa) a 1 (morta)
+const MAXS = 320, sPos = new Float32Array(MAXS*3), sAge = new Float32Array(MAXS).fill(1);
+const sVel = Array.from({length:MAXS}, () => new V3());
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+sGeo.setAttribute('age', new THREE.BufferAttribute(sAge, 1));
+const smokeMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, uniforms:{k:{value:600}},
+  vertexShader:`attribute float age; uniform float k; varying float a;
+    void main(){ a = age; vec4 mv = modelViewMatrix*vec4(position,1.);
+      gl_PointSize = age < 1. ? (2. + 7.*age)*k / -mv.z : 0.; gl_Position = projectionMatrix*mv; }`,
+  fragmentShader:`varying float a;
+    void main(){ float d = length(gl_PointCoord - .5)*2.; if (d > 1.) discard;
+      gl_FragColor = vec4(vec3(.72), (1.-a)*(1.-d)*.6); }`});
+const smoke = new THREE.Points(sGeo, smokeMat); smoke.frustumCulled = false; exhaust.add(smoke);
+
+let sNext = 0;
+function puff(i, rpm) {
+  const tip = tips[i];
+  for (let n = 0; n < 4; n++) {
+    const j = sNext++ % MAXS;
+    sPos.set([tip.x - n*.6, tip.y, tip.z], j*3);
+    sVel[j].set(-(10 + rpm*.008 + Math.random()*6), (Math.random()-.5)*3, (Math.random()-.5)*3);
+    sAge[j] = 0;
+  }
+}
+function updateSmoke(dt) {
+  for (let j = 0; j < MAXS; j++) if (sAge[j] < 1) {
+    sAge[j] = Math.min(1, sAge[j] + dt/1.6);
+    const v = sVel[j]; v.multiplyScalar(1 - 1.2*dt); v.y += 5*dt;
+    sPos[j*3] += v.x*dt; sPos[j*3+1] += v.y*dt; sPos[j*3+2] += v.z*dt;
+  }
+  sGeo.attributes.position.needsUpdate = sGeo.attributes.age.needsUpdate = true;
+}
+
 // ---- animazione ----
 const $ = id => document.getElementById(id);
 let phi = 0, playing = true, last = performance.now();
 const PHASES = [['scoppio',0xff6a1a], ['scarico',0x8a8a8a], ['aspirazione',0x3fa9f5], ['compressione',0xf2c531]];
+
+// slider: primi 3/4 lineari 0-1000 RPM, ultimo quarto 1000-3000 a scatti di 200
+const KNEE = 750, NOTCH = 25;            // posizioni su 1000; 25 posizioni = 1 scatto
+const posToRpm = v => v <= KNEE ? Math.round(v * 1000 / KNEE)
+                                : 1000 + 200 * Math.round((v - KNEE) / NOTCH);
+let targetRpm = posToRpm(+$('speed').value);
+$('speed').oninput = e => {
+  let v = +e.target.value;
+  if (v > KNEE) e.target.value = v = KNEE + NOTCH * Math.round((v - KNEE) / NOTCH);  // il cursore scatta
+  targetRpm = posToRpm(v);
+};
 
 function update() {
   const a = phi*D;
   crank.rotation.z = -a;
   cam.rotation.z = a/2;
   const pin = new V3(R*Math.sin(a), R*Math.cos(a), 0);
-  const spd = +$('speed').value;
-  const rpm = playing ? Math.round(spd * 60) : 0;
+  const rpm = playing ? targetRpm : 0;
   let text = '';
 
   cylinders.forEach(c => {
@@ -286,7 +371,7 @@ function update() {
     const p = mod(phi - c.fire, 720), i = Math.floor(p/180), crown = s + 3.2, h = 29 - crown;
 
     // Conteggio esatto degli attraversamenti di scoppio (p = 0 mod 720) anche a grandi passi angolari (> 2000 RPM)
-    if (playing && spd > 0 && c.prevPhi !== null) {
+    if (rpm > 0 && c.prevPhi !== null) {
       const stepPhi = mod(phi - c.prevPhi, 720);
       if (stepPhi > 0) {
         const prevPhase = mod(phi - stepPhi - c.fire, 720);
@@ -294,6 +379,8 @@ function update() {
         for (let k = 0; k < crossings; k++) {
           triggerExplosion(c.side, rpm);
         }
+        // sbuffo all'apertura della valvola di scarico (135° dopo lo scoppio)
+        if (Math.floor((mod(prevPhase - 135, 720) + stepPhi) / 720)) puff(c.side > 0 ? 0 : 1, rpm);
       }
     }
     c.prevPhi = phi;
@@ -328,8 +415,8 @@ function update() {
 }
 
 // ---- camera: trascina, rotella o pizzico ----
-let th = .35, ph = 1.45, dist = 80, pinch = 0;
-const target = new V3(0, 14, 0), ptr = new Map(), el = renderer.domElement;
+let th = .35, ph = 1.45, dist = 92, pinch = 0;
+const target = new V3(0, 10, 0), ptr = new Map(), el = renderer.domElement;
 function place() {
   camera.position.setFromSphericalCoords(dist * Math.max(1, .85/camera.aspect), ph, th).add(target);
   camera.lookAt(target);
@@ -349,7 +436,10 @@ el.onpointermove = e => {
   }
 };
 el.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.08 : .92); }, {passive:false});
-function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  smokeMat.uniforms.k.value = renderer.domElement.height / (2*Math.tan(camera.fov*D/2));
+}
 addEventListener('resize', resize); resize();
 
 const toggle = v => { playing = v; $('play').textContent = v ? 'Pausa' : 'Avvia'; };
@@ -357,11 +447,14 @@ $('play').onclick = () => { ensureAudio(); toggle(!playing); };
 $('ang').oninput = e => { toggle(false); phi = +e.target.value % 720; };
 $('cyl').onchange = e => finsGroup.visible = e.target.checked;
 $('fly').onchange = e => flyFront.visible = e.target.checked;
+$('exh').onchange = e => exhaust.visible = e.target.checked;
 
 renderer.setAnimationLoop(now => {
   const dt = Math.min(.05, (now - last)/1000); last = now;
-  if (playing) { phi = mod(phi + dt*360*+$('speed').value, 720); $('ang').value = phi; }
+  // 1 RPM = 6°/s
+  if (playing) { phi = mod(phi + dt*6*targetRpm, 720); $('ang').value = phi; }
   update(); place();
+  if (playing) updateSmoke(dt);
   renderer.render(scene, camera);
 });
 </script>
