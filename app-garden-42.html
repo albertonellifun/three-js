@@ -6551,7 +6551,7 @@ function* stage2(c){
       else{dummy.rotation.set(rr(-0.15,0.15),it.ry,rr(-0.15,0.15));dummy.scale.set(it.s,it.s*rr(0.8,1.15),it.s*rr(0.85,1.15));const k=rr(0.9,1.08);cc.setRGB(k,k,k);}
       dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);m.setColorAt(i,cc);
     });
-    m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.frustumCulled=false;
+    m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;m.computeBoundingSphere();
     scene.add(m);c.m.props.push(m);
   }
 }
@@ -6614,6 +6614,16 @@ function dropParts(c,lvl){
   if(lvl<2){c.m.props.forEach(o=>{scene.remove(o);o.dispose();});c.m.props=[];}
   if(lvl<1){[c.m.ter,c.m.wat].forEach(o=>{if(o){scene.remove(o);o.geometry.dispose();}});c.m.ter=c.m.wat=null;c.H=null;}
   c.level=Math.min(c.level,lvl);
+}
+function updateGrassVisibility(){
+  const x=camera.position.x,z=camera.position.z,fade=U.uFadeB.value;
+  for(const c of chunks.values()){
+    if(!c.m.grass.length)continue;
+    // I ciuffi e i fiori possono estendersi fino a 0.8 m oltre il bordo del chunk.
+    const dx=Math.max(0,Math.abs(x-c.cx)-CS/2-0.8),dz=Math.max(0,Math.abs(z-c.cz)-CS/2-0.8);
+    const visible=dx*dx+dz*dz<fade*fade;
+    for(const mesh of c.m.grass)mesh.visible=visible;
+  }
 }
 function plan(){
   const px=camera.position.x,pz=camera.position.z,n=Math.ceil(Q.RT*1.2/CS)+1,ci=Math.floor(px/CS),cj=Math.floor(pz/CS);
@@ -8389,6 +8399,7 @@ function frame(){
   sheepAudio(dt);boarAudio(dt);swallowAudio(dt);fallAudio();WFX.update();AQUEDUCT.update();COLISEUM.update();
   planT-=dt;if(planT<=0){plan();updateMonumentHint(subject.s);planT=0.25;}
   pump(introT<8?9:4,Infinity);
+  updateGrassVisibility();
   renderer.render(scene,camera);
   if(t>10){accT+=dt;accF++;if(accT>1.5){const fps=accF/accT;accT=0;accF=0;
     if(fps<38&&dpr>1){dpr=Math.max(1,dpr-0.25);renderer.setPixelRatio(dpr);resize();}}}
