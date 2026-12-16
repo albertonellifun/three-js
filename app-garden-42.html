@@ -7881,11 +7881,12 @@ function fpsTick(){
 /* =====================================================================
    MINI-MAPPA (in alto a sinistra): circolare, centrata sul soggetto della camera, "in alto" = dove guarda la camera.
    Il terreno e' una texture nord-su (acqua, sabbia, prato, colline, ombreggiatura) ricostruita a fette quando ci si allontana dal centro;
-   pecore, cinghiali, cavallo, cervo e cane sono punti disegnati a ogni frame. Le prede fuori raggio restano sul bordo, piu' tenui.
+   pecore, cinghiali, cavallo, cervo e cane sono punti aggiornati a frame alterni su mobile. Le prede fuori raggio restano sul bordo, piu' tenui.
    ===================================================================== */
-let mapOn=false;
+let mapOn=false,mmDrawFrame=true;
 function setMap(on){
   mapOn=on;const m=document.getElementById('minimap');if(m)m.hidden=!on;
+  if(on)mmDrawFrame=true;
   const b=document.getElementById('bMap');if(b){b.setAttribute('aria-pressed',on?'true':'false');document.getElementById('mapState').textContent=on?'ON':'OFF';}
 }
 (function(){const b=document.getElementById('bMap');if(!b)return;
@@ -7926,6 +7927,7 @@ function updateMinimap(){
   if(MM.job){if(MM.job.next().done)MM.job=null;}
   else if(!MM.tex||Math.hypot(sub.x-MM.c0x,sub.z-MM.c0z)>35)MM.job=mmBuild(sub.x,sub.z);
   if(!MM.tex)return;
+  if(MOB||isMobile){const draw=mmDrawFrame;mmDrawFrame=!mmDrawFrame;if(!draw)return;}
   const dpr=Math.min(2,window.devicePixelRatio||1),sz=cv.clientWidth;if(!sz)return;
   if(cv.width!==Math.round(sz*dpr))cv.width=cv.height=Math.round(sz*dpr);
   const g=mmCtx,W=cv.width,cx=W/2,cy=W/2,rad=W/2-2*dpr,s=rad/MM.R,u=dpr;
