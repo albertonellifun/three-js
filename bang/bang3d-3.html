@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Glass Boom! - Three.js r151 + Cannon.js</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1a1e24; font-family: sans-serif; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%;
+      width: 14px; height: 14px;
+      margin: -7px 0 0 -7px;
+      border: 2px solid rgba(255, 255, 255, 0.8);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+        #hud {
+      position: fixed; top: 14px; left: 16px;
+      color: #d5f5ff; font-size: 14px;
+      text-shadow: 0 0 12px #23bfff;
+      pointer-events: none;
+    }
+    #vignette {
+      position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 35%, rgba(1, 4, 15, 0.65) 100%);
+    }
+    #crosshair { box-shadow: 0 0 10px #8feaff, inset 0 0 5px #8feaff; }
+    #shot-flash {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0;
+      background: radial-gradient(ellipse at 60% 75%, rgba(255, 180, 70, 0.55), transparent 65%);
+      mix-blend-mode: screen;
+    }
+        #hud { z-index: 2; display: none; }
+    #vignette, #shot-flash, #crosshair { z-index: 1; }
+    #crosshair { display: none; }
+    #reset-button {
+      display: block; margin-top: 10px; padding: 8px 14px;
+      color: #e9fbff; background: rgba(12, 38, 55, 0.85);
+      border: 1px solid #4bdfff; border-radius: 8px; cursor: pointer;
+      pointer-events: auto; font: inherit;
+    }
+    #menu {
+      position: fixed; inset: 0; z-index: 3; display: grid; place-items: center;
+      padding: 20px; background: rgba(3, 8, 20, 0.78);
+      backdrop-filter: blur(8px);
+    }
+    #menu[hidden] { display: none; }
+    .menu-card {
+      box-sizing: border-box; width: min(100%, 460px); padding: 36px;
+      text-align: center; color: #eafaff;
+      background: linear-gradient(145deg, rgba(22, 47, 68, 0.97), rgba(12, 17, 36, 0.97));
+      border: 1px solid rgba(111, 230, 255, 0.6); border-radius: 24px;
+      box-shadow: 0 0 60px rgba(35, 191, 255, 0.22);
+    }
+    .menu-card h1 { margin: 0 0 12px; font-size: clamp(36px, 8vw, 56px); color: #8feaff; text-shadow: 0 0 24px #23bfff; }
+    .menu-card p { line-height: 1.6; color: #d5eaf4; }
+    #play-button {
+      width: 100%; margin-top: 16px; padding: 18px; border: 0; border-radius: 14px;
+      color: #092331; background: linear-gradient(120deg, #7df5ff, #43baff);
+      box-shadow: 0 0 30px rgba(35, 191, 255, 0.5);
+      font-size: 24px; font-weight: bold; cursor: pointer;
+    }
+    #play-button:hover, #reset-button:hover { filter: brightness(1.15); }
+    body { touch-action: none; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <div id="vignette"></div>
+  <div id="shot-flash"></div>
+  <div id="crosshair"></div>
+  <div id="hud">
+    Aim and shoot &bull; Press <b>R</b> to reshuffle
+    <button id="reset-button" type="button">Reshuffle</button>
+  </div>
+  <div id="menu" role="dialog" aria-modal="true" aria-labelledby="game-title">
+    <div class="menu-card">
+      <h1 id="game-title">Glass Boom!</h1>
+      <p>Aim and shoot at the glasses. Smash as many as you like!</p>
+      <p>Every reshuffle brings a new layout: scattered glasses, columns, or a pyramid. Press <b>R</b> or use the button to reshuffle.</p>
+      <button id="play-button" type="button">PLAY</button>
+    </div>
+  </div>
+
+  <!-- Three.js r151 (global non-module build) + Cannon.js -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.151.3/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cannon@0.6.2/build/cannon.min.js"></script>
+
+  <script>
+    // 1. SCENE, CAMERA AND RENDERER
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b2028);
+    scene.fog = new THREE.Fog(0x1b2028, 15, 45);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2.4, 9);
+    scene.add(camera);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    document.body.appendChild(renderer.domElement);
+
+    // Procedural environment provides reflections without external images.
+    const envCanvas = document.createElement('canvas');
+    envCanvas.width = 1024;
+    envCanvas.height = 512;
+    const envCtx = envCanvas.getContext('2d');
+    const sky = envCtx.createLinearGradient(0, 0, 0, 512);
+    sky.addColorStop(0, '#111733');
+    sky.addColorStop(0.48, '#506b8b');
+    sky.addColorStop(0.52, '#172534');
+    sky.addColorStop(1, '#080b15');
+    envCtx.fillStyle = sky;
+    envCtx.fillRect(0, 0, 1024, 512);
+    for (const [x, color] of [[180, '#a8f4ff'], [480, '#ffffff'], [800, '#ff68bd']]) {
+      const glow = envCtx.createRadialGradient(x, 190, 5, x, 190, 100);
+      glow.addColorStop(0, color);
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      envCtx.fillStyle = glow;
+      envCtx.fillRect(x - 100, 90, 200, 200);
+    }
+    const environment = new THREE.CanvasTexture(envCanvas);
+    environment.mapping = THREE.EquirectangularReflectionMapping;
+    environment.colorSpace = THREE.SRGBColorSpace;
+    scene.environment = environment;
+
+    // Lights
+    scene.add(new THREE.HemisphereLight(0xddeeff, 0x333344, 1.1));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    dirLight.position.set(6, 14, 8);
+        dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    scene.add(dirLight);
+    const cyanLight = new THREE.PointLight(0x32dfff, 35, 18);
+    cyanLight.position.set(-4, 3, -3);
+    scene.add(cyanLight);
+    const pinkLight = new THREE.PointLight(0xff3da8, 30, 18);
+    pinkLight.position.set(4, 2, -5);
+    scene.add(pinkLight);
+
+    // 2. PHYSICS WORLD (CANNON.JS)
+    const world = new CANNON.World();
+    world.gravity.set(0, -9.81, 0);
+    world.broadphase = new CANNON.NaiveBroadphase();
+    world.solver.iterations = 12;
+
+    const physicsObjects = []; // { mesh, body, isGlass, broken }
+    const shards = [];         // { mesh, vel, rotVel, life }
+    let isPlaying = false;
+
+    // Ground
+    const groundBody = new CANNON.Body({ mass: 0 });
+    groundBody.addShape(new CANNON.Plane());
+    groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+    world.addBody(groundBody);
+
+        // Ground with planar reflections and a shader-drawn grid.
+    const reflectionTarget = new THREE.WebGLRenderTarget(
+      Math.max(1, Math.floor(window.innerWidth / 2)),
+      Math.max(1, Math.floor(window.innerHeight / 2))
+    );
+    const reflectionCamera = new THREE.PerspectiveCamera(60, camera.aspect, 0.1, 100);
+    const reflectionMatrix = new THREE.Matrix4();
+    const groundMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        reflectionMap: { value: reflectionTarget.texture },
+        reflectionMatrix: { value: reflectionMatrix }
+      },
+      vertexShader: `
+        uniform mat4 reflectionMatrix;
+        varying vec4 vReflection;
+        varying vec3 vWorld;
+        void main() {
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vWorld = world.xyz;
+          vReflection = reflectionMatrix * world;
+          gl_Position = projectionMatrix * viewMatrix * world;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D reflectionMap;
+        varying vec4 vReflection;
+        varying vec3 vWorld;
+        void main() {
+          vec2 grid = abs(fract(vWorld.xz * 0.5 - 0.5) - 0.5) / fwidth(vWorld.xz * 0.5);
+          float line = 1.0 - min(min(grid.x, grid.y), 1.0);
+          vec3 base = vec3(0.025, 0.045, 0.075) + line * vec3(0.025, 0.12, 0.16);
+          vec2 uv = vReflection.xy / vReflection.w;
+          float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * step(0.0, vReflection.w);
+          vec3 reflection = texture2D(reflectionMap, clamp(uv, 0.0, 1.0)).rgb;
+          gl_FragColor = vec4(base + reflection * 0.42 * inside, 1.0);
+          #include <tonemapping_fragment>
+          #include <encodings_fragment>
+        }
+      `,
+      extensions: { derivatives: true }
+    });
+    const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), groundMaterial);
+    groundMesh.rotation.x = -Math.PI / 2;
+    scene.add(groundMesh);
+
+    // 3. PLAYER'S GUN (attached to the camera)
+    const gunGroup = new THREE.Group();
+    const gunMat = new THREE.MeshStandardMaterial({ color: 0x22252a, metalness: 0.7, roughness: 0.3 });
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.65), gunMat);
+    barrel.position.set(0, 0.05, -0.2);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.3, 0.16), gunMat);
+    grip.position.set(0, -0.14, 0.05);
+    grip.rotation.x = 0.25;
+
+    const muzzleFlash = new THREE.PointLight(0xffaa33, 0, 4);
+    muzzleFlash.position.set(0, 0.08, -0.6);
+
+    gunGroup.add(barrel, grip, muzzleFlash);
+    gunGroup.position.set(0.38, -0.32, -0.75);
+    camera.add(gunGroup);
+
+    let recoilOffset = 0;
+    let flashTime = 0;
+    let cameraShake = 0;
+    const shotFlash = document.getElementById('shot-flash');
+
+    // 4. GLASS TARGETS
+    const glassRadiusTop = 0.34;
+    const glassRadiusBottom = 0.26;
+    const glassHeight = 0.85;
+    const glassGeo = new THREE.CylinderGeometry(glassRadiusTop, glassRadiusBottom, glassHeight, 16);
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xaee8ff,
+      transparent: true,
+            opacity: 0.72,
+      roughness: 0.06,
+      metalness: 0.25,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.8
+    });
+
+        const shardGeo = new THREE.TetrahedronGeometry(0.11);
+    const bursts = [];
+    const spriteCanvas = document.createElement('canvas');
+    spriteCanvas.width = spriteCanvas.height = 64;
+    const spriteCtx = spriteCanvas.getContext('2d');
+    const spriteGlow = spriteCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    spriteGlow.addColorStop(0, 'rgba(255,255,255,1)');
+    spriteGlow.addColorStop(0.2, 'rgba(255,255,255,0.9)');
+    spriteGlow.addColorStop(1, 'rgba(255,255,255,0)');
+    spriteCtx.fillStyle = spriteGlow;
+    spriteCtx.fillRect(0, 0, 64, 64);
+    const sparkTexture = new THREE.CanvasTexture(spriteCanvas);
+
+    const flame = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: sparkTexture, color: 0xffa52b, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    flame.position.set(0, 0.08, -0.62);
+    flame.visible = false;
+    gunGroup.add(flame);
+
+    const shockwaves = [];
+    const shockwaveGeometry = new THREE.RingGeometry(0.85, 1, 48);
+    function spawnShockwave(pos, color, size) {
+      const material = new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.8, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const mesh = new THREE.Mesh(shockwaveGeometry, material);
+      mesh.position.set(pos.x, pos.y, pos.z);
+      mesh.quaternion.copy(camera.quaternion);
+      mesh.scale.setScalar(0.05);
+      scene.add(mesh);
+      shockwaves.push({ mesh, life: 0.35, size });
+    }
+
+    function spawnBurst(pos, color, count, power) {
+      const positions = new Float32Array(count * 3);
+      const velocities = [];
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = pos.x;
+        positions[i * 3 + 1] = pos.y;
+        positions[i * 3 + 2] = pos.z;
+        velocities.push(new THREE.Vector3(
+          (Math.random() - 0.5) * power,
+          (Math.random() - 0.25) * power,
+          (Math.random() - 0.5) * power
+        ));
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const material = new THREE.PointsMaterial({
+        color, size: 0.28, map: sparkTexture, transparent: true,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      scene.add(points);
+      const light = new THREE.PointLight(color, 18, 7);
+      light.position.copy(pos);
+      scene.add(light);
+      bursts.push({ points, velocities, light, life: 0.8 });
+    }
+
+    function spawnShards(pos) {
+            spawnBurst(pos, 0x72eaff, 65, 11);
+      spawnShockwave(pos, 0x82efff, 1.3);
+      cameraShake = Math.min(0.16, cameraShake + 0.035);
+      for (let i = 0; i < 10; i++) {
+        const mesh = new THREE.Mesh(shardGeo, glassMat);
+        mesh.position.copy(pos);
+        scene.add(mesh);
+        shards.push({
+          mesh,
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 7,
+            Math.random() * 4 + 1.5,
+            (Math.random() - 0.5) * 7
+          ),
+          rotVel: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+          life: 1.4
+        });
+      }
+    }
+
+    function buildPyramid() {
+      // Remove existing glasses and projectiles.
+            for (let i = physicsObjects.length - 1; i >= 0; i--) {
+        world.removeBody(physicsObjects[i].body);
+        scene.remove(physicsObjects[i].mesh);
+        if (physicsObjects[i].trail) {
+          scene.remove(physicsObjects[i].trail);
+          physicsObjects[i].trail.geometry.dispose();
+          physicsObjects[i].trail.material.dispose();
+        }
+      }
+      for (const wave of shockwaves) {
+        scene.remove(wave.mesh);
+        wave.mesh.material.dispose();
+      }
+      shockwaves.length = 0;
+            physicsObjects.length = 0;
+      for (const shard of shards) scene.remove(shard.mesh);
+      shards.length = 0;
+      for (const burst of bursts) {
+        scene.remove(burst.points, burst.light);
+        burst.points.geometry.dispose();
+        burst.points.material.dispose();
+      }
+      bursts.length = 0;
+
+      // Pick a different arrangement each time: scattered, columns, or a pyramid.
+      const slots = [];
+      const layout = Math.floor(Math.random() * 3);
+      if (layout === 0) {
+        for (let row = 0; row < 4; row++) {
+          for (let col = 0; col < 7; col++) {
+            slots.push({
+              x: (col - 3) * 0.95 + (Math.random() - 0.5) * 0.15,
+              y: glassHeight / 2,
+              z: -1.5 - row * 1.05 + (Math.random() - 0.5) * 0.15
+            });
+          }
+        }
+        for (let i = slots.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [slots[i], slots[j]] = [slots[j], slots[i]];
+        }
+        slots.length = 18;
+      } else if (layout === 1) {
+        for (let col = 0; col < 5; col++) {
+          const x = (col - 2) * 1.2 + (Math.random() - 0.5) * 0.2;
+          const z = -2.5 - Math.random() * 1.5;
+          const height = 2 + Math.floor(Math.random() * 3);
+          for (let level = 0; level < height; level++) {
+            slots.push({ x, y: glassHeight / 2 + level * (glassHeight + 0.01), z });
+          }
+        }
+      } else {
+        const base = 5 + Math.floor(Math.random() * 2);
+        const centerX = (Math.random() - 0.5) * 0.6;
+        const z = -2.5 - Math.random() * 1.5;
+        for (let level = 0; level < base; level++) {
+          const count = base - level;
+          for (let col = 0; col < count; col++) {
+            slots.push({
+              x: centerX + (col - (count - 1) / 2) * 0.68,
+              y: glassHeight / 2 + level * (glassHeight + 0.01),
+              z
+            });
+          }
+        }
+      }
+      for (const slot of slots) {
+          const x = slot.x;
+          const y = slot.y;
+          const startZ = slot.z;
+
+          // A box shape provides stable collisions in Cannon.js.
+          const halfExtents = new CANNON.Vec3(glassRadiusTop * 0.85, glassHeight / 2, glassRadiusTop * 0.85);
+          const body = new CANNON.Body({
+            mass: 0.45,
+            position: new CANNON.Vec3(x, y, startZ),
+            linearDamping: 0.05,
+            angularDamping: 0.15
+          });
+          body.addShape(new CANNON.Box(halfExtents));
+
+          const mesh = new THREE.Mesh(glassGeo, glassMat);
+          mesh.castShadow = true;
+
+          const item = { mesh, body, isGlass: true, broken: false };
+
+          // Break the glass when the impact exceeds the speed threshold.
+          body.addEventListener('collide', function (e) {
+            if (item.broken) return;
+            const impactSpeed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+            if (impactSpeed > 7.5) {
+              item.broken = true;
+            }
+          });
+
+          world.addBody(body);
+          scene.add(mesh);
+                    physicsObjects.push(item);
+      }
+    }
+
+    buildPyramid();
+
+    document.getElementById('play-button').addEventListener('click', () => {
+      buildPyramid();
+      isPlaying = true;
+      document.getElementById('menu').hidden = true;
+      document.getElementById('hud').style.display = 'block';
+      document.getElementById('crosshair').style.display = 'block';
+    });
+    const resetButton = document.getElementById('reset-button');
+    resetButton.addEventListener('pointerdown', (e) => e.stopPropagation());
+    resetButton.addEventListener('click', () => buildPyramid());
+
+    // 5. AIM AND SHOOT
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2(0, 0);
+
+        function updateAim(e) {
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+      const crosshair = document.getElementById('crosshair');
+      crosshair.style.left = e.clientX + 'px';
+      crosshair.style.top = e.clientY + 'px';
+
+      // Turn the gun slightly toward the aim point.
+      gunGroup.rotation.y = -mouse.x * 0.35;
+            gunGroup.rotation.x = mouse.y * 0.25;
+    }
+    window.addEventListener('pointermove', (e) => {
+      if (isPlaying) updateAim(e);
+    });
+
+    const bulletGeo = new THREE.SphereGeometry(0.14, 12, 12);
+    const bulletMat = new THREE.MeshStandardMaterial({ color: 0xffcc44, metalness: 0.8, roughness: 0.2 });
+
+        window.addEventListener('pointerdown', (e) => {
+      if (!isPlaying || !e.isPrimary || e.button !== 0) return;
+      updateAim(e);
+      raycaster.setFromCamera(mouse, camera);
+      const dir = raycaster.ray.direction.clone().normalize();
+      const spawnPos = camera.position.clone().addScaledVector(dir, 1.0);
+
+      // Recoil and muzzle flash
+            recoilOffset = 0.25;
+      flashTime = 0.12;
+      cameraShake = Math.min(0.16, cameraShake + 0.07);
+      muzzleFlash.intensity = 18;
+      flame.visible = true;
+      const flashPosition = new THREE.Vector3();
+      muzzleFlash.getWorldPosition(flashPosition);
+      spawnBurst(flashPosition, 0xffaa33, 25, 5);
+      spawnShockwave(flashPosition, 0xffbd55, 0.45);
+
+      // Projectile physics body
+      const speed = 34;
+      const body = new CANNON.Body({
+        mass: 1.5,
+        position: new CANNON.Vec3(spawnPos.x, spawnPos.y, spawnPos.z)
+      });
+      body.addShape(new CANNON.Sphere(0.14));
+      body.velocity.set(dir.x * speed, dir.y * speed, dir.z * speed);
+
+      const mesh = new THREE.Mesh(bulletGeo, bulletMat);
+      mesh.castShadow = true;
+
+            const trailGeometry = new THREE.BufferGeometry();
+      trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      const trail = new THREE.Line(trailGeometry, new THREE.LineBasicMaterial({
+        color: 0xffb946, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      }));
+      trail.frustumCulled = false;
+      scene.add(trail);
+
+      let impacted = false;
+      body.addEventListener('collide', () => {
+        if (impacted) return;
+        impacted = true;
+        spawnBurst(body.position, 0xffca68, 30, 7);
+        spawnShockwave(body.position, 0xffb45a, 0.8);
+        cameraShake = Math.min(0.16, cameraShake + 0.035);
+      });
+      world.addBody(body);
+      scene.add(mesh);
+      physicsObjects.push({ mesh, body, trail, age: 0, isGlass: false, broken: false });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (isPlaying && (e.key === 'r' || e.key === 'R')) buildPyramid();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+      reflectionTarget.setSize(Math.max(1, Math.floor(window.innerWidth / 2)), Math.max(1, Math.floor(window.innerHeight / 2)));
+      reflectionCamera.aspect = camera.aspect;
+      reflectionCamera.updateProjectionMatrix();
+    });
+
+    // 6. ANIMATION LOOP
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      world.step(1 / 60, dt, 4);
+
+      // Fade recoil and muzzle flash.
+            recoilOffset *= Math.exp(-12 * dt);
+      gunGroup.position.z = -0.75 + recoilOffset;
+      gunGroup.rotation.x = mouse.y * 0.25 + recoilOffset * 0.8;
+      gunGroup.rotation.z = recoilOffset * 0.5;
+      muzzleFlash.intensity *= Math.exp(-20 * dt);
+      flashTime = Math.max(0, flashTime - dt);
+      flame.visible = flashTime > 0;
+      if (flame.visible) {
+        const flashScale = 0.35 + flashTime * 4;
+        flame.scale.set(flashScale, flashScale * 1.3, 1);
+        flame.material.rotation = Math.random() * Math.PI;
+        flame.material.opacity = flashTime / 0.12;
+      }
+      shotFlash.style.opacity = String(flashTime / 0.12);
+      cameraShake *= Math.exp(-14 * dt);
+      camera.position.x = (Math.random() - 0.5) * cameraShake;
+      camera.position.y = 2.4 + (Math.random() - 0.5) * cameraShake;
+
+      // Sync meshes with physics and handle broken glasses.
+      for (let i = physicsObjects.length - 1; i >= 0; i--) {
+        const obj = physicsObjects[i];
+
+        if (obj.broken) {
+          spawnShards(obj.body.position);
+          world.removeBody(obj.body);
+          scene.remove(obj.mesh);
+          physicsObjects.splice(i, 1);
+          continue;
+        }
+
+                obj.mesh.position.copy(obj.body.position);
+        obj.mesh.quaternion.copy(obj.body.quaternion);
+        if (obj.trail) {
+          obj.age += dt;
+          const p = obj.trail.geometry.attributes.position;
+          p.setXYZ(0, obj.body.position.x, obj.body.position.y, obj.body.position.z);
+          p.setXYZ(1,
+            obj.body.position.x - obj.body.velocity.x * 0.035,
+            obj.body.position.y - obj.body.velocity.y * 0.035,
+            obj.body.position.z - obj.body.velocity.z * 0.035);
+          p.needsUpdate = true;
+          if (obj.age > 5 || obj.body.position.y < -10) {
+            world.removeBody(obj.body);
+            scene.remove(obj.mesh, obj.trail);
+            obj.trail.geometry.dispose();
+            obj.trail.material.dispose();
+            physicsObjects.splice(i, 1);
+          }
+        }
+      }
+
+      // Animate glass shards.
+      for (let i = shards.length - 1; i >= 0; i--) {
+        const s = shards[i];
+        s.vel.y -= 9.81 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.rotation.x += s.rotVel.x * dt;
+        s.mesh.rotation.y += s.rotVel.y * dt;
+        s.life -= dt;
+        if (s.life <= 0) {
+          scene.remove(s.mesh);
+          shards.splice(i, 1);
+        }
+      }
+
+            for (let i = bursts.length - 1; i >= 0; i--) {
+        const burst = bursts[i];
+        burst.life -= dt;
+        const positions = burst.points.geometry.attributes.position;
+        for (let j = 0; j < burst.velocities.length; j++) {
+          const velocity = burst.velocities[j];
+          velocity.y -= 7 * dt;
+          positions.array[j * 3] += velocity.x * dt;
+          positions.array[j * 3 + 1] += velocity.y * dt;
+          positions.array[j * 3 + 2] += velocity.z * dt;
+        }
+        positions.needsUpdate = true;
+        burst.points.material.opacity = Math.max(0, burst.life / 0.8);
+        burst.light.intensity = 18 * Math.max(0, burst.life / 0.8);
+        if (burst.life <= 0) {
+          scene.remove(burst.points, burst.light);
+          burst.points.geometry.dispose();
+          burst.points.material.dispose();
+          bursts.splice(i, 1);
+        }
+      }
+
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const wave = shockwaves[i];
+        wave.life -= dt;
+        const progress = 1 - Math.max(0, wave.life) / 0.35;
+        wave.mesh.scale.setScalar(0.05 + progress * wave.size);
+        wave.mesh.material.opacity = (1 - progress) * 0.8;
+        if (wave.life <= 0) {
+          scene.remove(wave.mesh);
+          wave.mesh.material.dispose();
+          shockwaves.splice(i, 1);
+        }
+      }
+
+      // Render the scene from a camera mirrored across the ground.
+      camera.updateMatrixWorld();
+      reflectionCamera.position.copy(camera.position);
+      reflectionCamera.position.y *= -1;
+      const reflectedDirection = camera.getWorldDirection(new THREE.Vector3());
+      reflectedDirection.y *= -1;
+      reflectionCamera.up.set(0, -1, 0);
+      reflectionCamera.lookAt(reflectionCamera.position.clone().add(reflectedDirection));
+      reflectionCamera.updateMatrixWorld();
+      reflectionMatrix.set(
+        0.5, 0, 0, 0.5,
+        0, 0.5, 0, 0.5,
+        0, 0, 0.5, 0.5,
+        0, 0, 0, 1
+      ).multiply(reflectionCamera.projectionMatrix).multiply(reflectionCamera.matrixWorldInverse);
+      groundMesh.visible = false;
+      gunGroup.visible = false;
+      renderer.setRenderTarget(reflectionTarget);
+      renderer.render(scene, reflectionCamera);
+      renderer.setRenderTarget(null);
+      groundMesh.visible = true;
+      gunGroup.visible = true;
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

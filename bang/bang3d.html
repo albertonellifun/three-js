@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>Tiro ai Bicchieri - Three.js r151 + Cannon.js</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1a1e24; font-family: sans-serif; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%;
+      width: 14px; height: 14px;
+      margin: -7px 0 0 -7px;
+      border: 2px solid rgba(255, 255, 255, 0.8);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    #hud {
+      position: fixed; top: 14px; left: 16px;
+      color: #fff; font-size: 14px; opacity: 0.85;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="crosshair"></div>
+  <div id="hud">Muovi il mouse per mirare &bull; Clicca per sparare &bull; Premi <b>R</b> per ricostruire</div>
+
+  <!-- Three.js r151 (build globale non-module) + Cannon.js -->
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
+
+  <script>
+    // 1. SCENA, CAMERA E RENDERER
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b2028);
+    scene.fog = new THREE.Fog(0x1b2028, 15, 45);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2.4, 9);
+    scene.add(camera);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // Luci
+    scene.add(new THREE.HemisphereLight(0xddeeff, 0x333344, 1.1));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.4);
+    dirLight.position.set(6, 14, 8);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // 2. MONDO FISICO (CANNON.JS)
+    const world = new CANNON.World();
+    world.gravity.set(0, -9.81, 0);
+    world.broadphase = new CANNON.NaiveBroadphase();
+    world.solver.iterations = 12;
+
+    const physicsObjects = []; // { mesh, body, isGlass, broken }
+    const shards = [];         // { mesh, vel, rotVel, life }
+
+    // Tavolo / Pavimento
+    const groundBody = new CANNON.Body({ mass: 0 });
+    groundBody.addShape(new CANNON.Plane());
+    groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
+    world.addBody(groundBody);
+
+    const groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(50, 50),
+      new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.8 })
+    );
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+
+    // 3. PISTOLA DEL PLAYER (ancorata alla camera)
+    const gunGroup = new THREE.Group();
+    const gunMat = new THREE.MeshStandardMaterial({ color: 0x22252a, metalness: 0.7, roughness: 0.3 });
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.65), gunMat);
+    barrel.position.set(0, 0.05, -0.2);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.3, 0.16), gunMat);
+    grip.position.set(0, -0.14, 0.05);
+    grip.rotation.x = 0.25;
+
+    const muzzleFlash = new THREE.PointLight(0xffaa33, 0, 4);
+    muzzleFlash.position.set(0, 0.08, -0.6);
+
+    gunGroup.add(barrel, grip, muzzleFlash);
+    gunGroup.position.set(0.38, -0.32, -0.75);
+    camera.add(gunGroup);
+
+    let recoilOffset = 0;
+
+    // 4. PIRAMIDE DI BICCHIERI
+    const glassRadiusTop = 0.34;
+    const glassRadiusBottom = 0.26;
+    const glassHeight = 0.85;
+    const glassGeo = new THREE.CylinderGeometry(glassRadiusTop, glassRadiusBottom, glassHeight, 16);
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xaee8ff,
+      transparent: true,
+      opacity: 0.55,
+      roughness: 0.1,
+      metalness: 0.05
+    });
+
+    function spawnShards(pos) {
+      const shardGeo = new THREE.TetrahedronGeometry(0.11);
+      for (let i = 0; i < 10; i++) {
+        const mesh = new THREE.Mesh(shardGeo, glassMat);
+        mesh.position.copy(pos);
+        scene.add(mesh);
+        shards.push({
+          mesh,
+          vel: new THREE.Vector3(
+            (Math.random() - 0.5) * 7,
+            Math.random() * 4 + 1.5,
+            (Math.random() - 0.5) * 7
+          ),
+          rotVel: new THREE.Vector3(Math.random() * 10, Math.random() * 10, Math.random() * 10),
+          life: 1.4
+        });
+      }
+    }
+
+    function buildPyramid() {
+      // Pulizia bicchieri/proiettili esistenti
+      for (let i = physicsObjects.length - 1; i >= 0; i--) {
+        world.removeBody(physicsObjects[i].body);
+        scene.remove(physicsObjects[i].mesh);
+      }
+      physicsObjects.length = 0;
+
+      const rows = 5;
+      const spacingX = glassRadiusTop * 2.15;
+      const startZ = -2;
+
+      for (let row = 0; row < rows; row++) {
+        const count = rows - row;
+        const y = glassHeight / 2 + row * (glassHeight + 0.01);
+
+        for (let i = 0; i < count; i++) {
+          const x = (i - (count - 1) / 2) * spacingX;
+
+          // Cannon.js usa Box o Cylinder; Box evita instabilità nelle pile verticali
+          const halfExtents = new CANNON.Vec3(glassRadiusTop * 0.85, glassHeight / 2, glassRadiusTop * 0.85);
+          const body = new CANNON.Body({
+            mass: 0.45,
+            position: new CANNON.Vec3(x, y, startZ),
+            linearDamping: 0.05,
+            angularDamping: 0.15
+          });
+          body.addShape(new CANNON.Box(halfExtents));
+
+          const mesh = new THREE.Mesh(glassGeo, glassMat);
+          mesh.castShadow = true;
+
+          const item = { mesh, body, isGlass: true, broken: false };
+
+          // Rottura se l'impatto supera la soglia di velocità
+          body.addEventListener('collide', function (e) {
+            if (item.broken) return;
+            const impactSpeed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+            if (impactSpeed > 7.5) {
+              item.broken = true;
+            }
+          });
+
+          world.addBody(body);
+          scene.add(mesh);
+          physicsObjects.push(item);
+        }
+      }
+    }
+
+    buildPyramid();
+
+    // 5. MIRA CON MOUSE & SPARO ("BANG!")
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2(0, 0);
+
+    window.addEventListener('mousemove', (e) => {
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+      const crosshair = document.getElementById('crosshair');
+      crosshair.style.left = e.clientX + 'px';
+      crosshair.style.top = e.clientY + 'px';
+
+      // Orienta leggermente la pistola verso il punto mirato
+      gunGroup.rotation.y = -mouse.x * 0.35;
+      gunGroup.rotation.x = mouse.y * 0.25;
+    });
+
+    const bulletGeo = new THREE.SphereGeometry(0.14, 12, 12);
+    const bulletMat = new THREE.MeshStandardMaterial({ color: 0xffcc44, metalness: 0.8, roughness: 0.2 });
+
+    window.addEventListener('mousedown', () => {
+      raycaster.setFromCamera(mouse, camera);
+      const dir = raycaster.ray.direction.clone().normalize();
+      const spawnPos = camera.position.clone().addScaledVector(dir, 1.0);
+
+      // Effetto rinculo e lampo
+      recoilOffset = 0.18;
+      muzzleFlash.intensity = 6;
+
+      // Corpo fisico del proiettile
+      const speed = 34;
+      const body = new CANNON.Body({
+        mass: 1.5,
+        position: new CANNON.Vec3(spawnPos.x, spawnPos.y, spawnPos.z)
+      });
+      body.addShape(new CANNON.Sphere(0.14));
+      body.velocity.set(dir.x * speed, dir.y * speed, dir.z * speed);
+
+      const mesh = new THREE.Mesh(bulletGeo, bulletMat);
+      mesh.castShadow = true;
+
+      world.addBody(body);
+      scene.add(mesh);
+      physicsObjects.push({ mesh, body, isGlass: false, broken: false });
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'r' || e.key === 'R') buildPyramid();
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 6. LOOP DI ANIMAZIONE
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      world.step(1 / 60, dt, 4);
+
+      // Rientro rinculo e flash pistola
+      recoilOffset *= 0.82;
+      gunGroup.position.z = -0.75 + recoilOffset;
+      gunGroup.rotation.z = recoilOffset * 0.5;
+      muzzleFlash.intensity *= 0.65;
+
+      // Sincronizzazione mesh <-> fisica e gestione rottura bicchieri
+      for (let i = physicsObjects.length - 1; i >= 0; i--) {
+        const obj = physicsObjects[i];
+
+        if (obj.broken) {
+          spawnShards(obj.mesh.position);
+          world.removeBody(obj.body);
+          scene.remove(obj.mesh);
+          physicsObjects.splice(i, 1);
+          continue;
+        }
+
+        obj.mesh.position.copy(obj.body.position);
+        obj.mesh.quaternion.copy(obj.body.quaternion);
+      }
+
+      // Animazione schegge di vetro
+      for (let i = shards.length - 1; i >= 0; i--) {
+        const s = shards[i];
+        s.vel.y -= 9.81 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.rotation.x += s.rotVel.x * dt;
+        s.mesh.rotation.y += s.rotVel.y * dt;
+        s.life -= dt;
+        if (s.life <= 0) {
+          scene.remove(s.mesh);
+          shards.splice(i, 1);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
