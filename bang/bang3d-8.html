@@ -409,7 +409,7 @@
     const SIGN = { y: 4.6, depth: 0.08, halfW: 3.5, halfH: 1.0 }; // depth of the board in front of the wall
     const NEON_FONT = '900 210px "Arial Black", "Arial Rounded MT Bold", Impact, "Helvetica Neue", sans-serif';
     const signZ = -8 + SIGN.depth;
-    const neon = { letters: [], fires: [], soot: [], spill: [], t: 0, flick: 0 };
+    const neon = { letters: [], fires: [], soot: [], spill: [], standoffs: [], board: null, boardBroken: false, t: 0, flick: 0 };
     // Every letter is its own glowing tube (own texture + material), so it can flicker, shatter and burn on its own.
     function neonLetters(text, color, hot, cx, word, dz) {
       const m = document.createElement('canvas').getContext('2d'); m.font = NEON_FONT;
@@ -434,9 +434,11 @@
     }
     neonLetters('GLASS', '#14c8ff', '#e6fcff', -1.7, 0, 0.01);
     neonLetters('BOOM!', '#ff2d9b', '#ffe6f4', 1.75, 1, 0.012);
-    mk(new THREE.BoxGeometry(SIGN.halfW * 2 + 0.3, SIGN.halfH * 2 + 0.2, SIGN.depth), new THREE.MeshStandardMaterial({ color: 0x0d0f14, roughness: 0.9, metalness: 0.1, envMapIntensity: 0.1 }), 0, SIGN.y, -8 + SIGN.depth / 2);
+    neon.board = mk(new THREE.BoxGeometry(SIGN.halfW * 2 + 0.3, SIGN.halfH * 2 + 0.2, SIGN.depth), new THREE.MeshStandardMaterial({ color: 0x0d0f14, roughness: 0.9, metalness: 0.1, envMapIntensity: 0.1 }), 0, SIGN.y, -8 + SIGN.depth / 2);
     for (const [ex, ey] of [[-3.45, 5.5], [3.45, 5.5], [-3.45, 3.7], [3.45, 3.7]]) { // standoffs
-      mk(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 10), brassMat, ex, ey, signZ + 0.01).rotation.x = Math.PI / 2;
+      const st = mk(new THREE.CylinderGeometry(0.035, 0.035, 0.06, 10), brassMat, ex, ey, signZ + 0.01);
+      st.rotation.x = Math.PI / 2;
+      neon.standoffs.push(st);
     }
     // light spilling on the bricks: one plane per word, dimmed by the state of its letters
     [[150, 'rgba(20,200,255,0.55)', -7.994], [362, 'rgba(255,45,155,0.55)', -7.9935]].forEach(([gx, col, zz], word) => {
@@ -476,6 +478,40 @@
       soot.position.set(base.x, SIGN.y + 0.25, signZ + 0.005); scene.add(soot); neon.soot.push(soot);
       neon.fires.push({ l, base, flames, life: 7, spread: 1.5 });
     }
+    function breakNeonBoard() {
+      if (neon.boardBroken || !neon.board) return;
+      neon.boardBroken = true;
+      neon.board.visible = false;
+      for (const st of neon.standoffs) st.visible = false;
+      for (const sp of neon.spill) sp.opacity = 0;
+
+      const center = new THREE.Vector3(0, SIGN.y, signZ);
+      const boardMat = new THREE.MeshStandardMaterial({ color: 0x0d0f14, roughness: 0.9, metalness: 0.1 });
+      for (let i = 0; i < 16; i++) {
+        const piece = new THREE.Mesh(
+          new THREE.BoxGeometry(0.35 + Math.random() * 0.7, 0.18 + Math.random() * 0.35, SIGN.depth),
+          boardMat
+        );
+        piece.position.set(
+          (Math.random() - 0.5) * (SIGN.halfW * 1.8),
+          SIGN.y + (Math.random() - 0.5) * (SIGN.halfH * 1.6),
+          signZ
+        );
+        piece.castShadow = true;
+        scene.add(piece);
+        shards.push({
+          mesh: piece,
+          bounce: true,
+          life: 3.5 + Math.random() * 1.5,
+          vel: new THREE.Vector3((Math.random() - 0.5) * 5, 1 + Math.random() * 2.5, 1 + Math.random() * 3),
+          rotVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14)
+        });
+      }
+      spawnBurst(center, 0xff9a3c, 60, 8, 0.8);
+      spawnShockwave(center, 0x82efff, 1.8);
+      cameraShake = Math.min(0.16, cameraShake + 0.08);
+      playLampAudio(1);
+    }
     function hitNeon(hit, body) {
       let best = null, bd = 0.5;
       for (const l of neon.letters) {
@@ -483,7 +519,11 @@
         const d = Math.hypot(hit.x - l.mesh.position.x, (hit.y - SIGN.y) * 0.8);
         if (d < bd) { bd = d; best = l; }
       }
-      if (best) neonDamage(best, body.weight || 1, hit);
+      if (best) {
+        neonDamage(best, body.weight || 1, hit);
+      } else if (!neon.boardBroken && neon.letters.length > 0 && neon.letters.every(l => l.dead)) {
+        breakNeonBoard();
+      }
     }
     function updateNeon(dt, now) {
       neon.t += dt;
@@ -531,6 +571,9 @@
       } else fireLight.intensity = 0;
     }
     function resetNeon() {
+      neon.boardBroken = false;
+      if (neon.board) neon.board.visible = true;
+      for (const st of neon.standoffs) st.visible = true;
       for (const l of neon.letters) { l.hp = 2; l.dead = false; l.on = true; l.mesh.visible = true; l.mat.opacity = 1; }
       for (const f of neon.fires) for (const fl of f.flames) { scene.remove(fl.s); fl.s.material.dispose(); }
       neon.fires.length = 0;
@@ -1853,8 +1896,11 @@ function sweepCans() {
       sign.theta = 0; sign.omega = 1.2; sign.hits = 0; sign.broken = false;
       signSwing.visible = true; signSwing.rotation.x = 0;
       while (signMesh.children.length) signMesh.remove(signMesh.children[0]); // holes + lodged bullets
-	  rightSign.theta = 0; rightSign.omega = -1.2; rightSign.hits = 0; rightSign.broken = false;
-	  rightSignSwing.visible = true; rightSignSwing.rotation.x = 0;
+	  resetRightSign();
+    }
+    function resetRightSign() {
+      rightSign.theta = 0; rightSign.omega = -1.2; rightSign.hits = 0; rightSign.broken = false; rightSign.pending = 0;
+      rightSignSwing.visible = true; rightSignSwing.rotation.x = 0;
       while (rightSignMesh.children.length) rightSignMesh.remove(rightSignMesh.children[0]);
       setRandomRightSignPhrase();
     }
@@ -1871,10 +1917,74 @@ const RIGHT_SIGN_PHRASES = [
   'KEEP CALM',
   "DON'T SHOOT THE PIANIST",
   'PEACE AND LOVE',
+  'FRAGILE',
+  'QUIET ZONE',
+  'LIBRARY VOICES PLEASE',
+  'SHHH BABY SLEEPING',
+  'TOTALLY SAFE',
+  'NO REFUNDS',
+  'YOU BREAK IT, YOU BUY IT',
+  'SAFETY FIRST',
+  'OUT OF ORDER',
+  'LEAVE A 5-STAR REVIEW',
+  'GOOD VIBES ONLY',
+  'ZEN GARDEN',
+  'NOTHING TO SEE HERE',
+  'DAYS WITHOUT INCIDENTS: 0',
+  'CURRENT NOISE LEVEL: YES',
+  'ALMOST FIXED',
+  'I JUST CLEANED THIS',
+  'HOPE YOU HAVE INSURANCE',
+  'CALL 911',
+  'JUST A SCRATCH',
+  'CTRL + Z',
+  'NO NUDES',
+  'NUDES ONLY',
+  'XXX GIRLS',
+  'F*CK YOU',
+  'SLIPPERY WHEN WET',
+  'SHAKE IT BABY',
+  'HASTA LA VISTA, BABY',
+  "I'LL BE BACK",
+  'MAY THE FORCE BE WITH YOU',
+  'GO AHEAD, MAKE MY DAY',
+  'I SEE DEAD PEOPLE',
+  'WHY SO SERIOUS?',
+  'MY PRECIOUS',
+  'MY NAME IS MAXIMUS DECIMUS MERIDIUS',
+  'RUN FORREST RUN',
+  "SAY 'WHAT' AGAIN",
+  'EZEKIEL 25:17',
+  "GOD GAVE YOU FREE WILL, USE IT",
+  "THY WILL BE DONE",
+  "THE LORD IS MY LIGHT AND MY SALVATION",
+  "SHOOT. DON'T TALK",
+  "THOSE WITH LOADED GUNS AND THOSE WHO DIG",
+  "GET THREE COFFINS READY",
+  "PLEASE HAVE MERCY",
+  "PLEASE DON'T SHOOT",
+  "I HAVE FAMILY",
+  "THE 'D' IS SILENT",
+  'CLOSED FOR RENOVATIONS',
+  'MY THERAPIST KNOWS ABOUT YOU',
+  'PLS STOP, IM JUST A SIGN',
+  'HEY, I WORK HERE',
+  'DO NOT DISTURB THE DUCKS',
+  'GLUTEN-FREE GRENADES AVAILABLE',
+  'FREE WIFI PASSWORD: 123456',
+  'SMOKING AREA',
+  'LOST & FOUND',
+  'SORRY FOR THE MESS',
+  'NAMASTE',
+  'BREATHE IN, BREATHE OUT',
+  'LIVE, LAUGH, LOVE',
+  'PLEASE BE PATIENT',
+  'OOPS',
+  'MY BAD'
 ];
 // 1) Dimensioni ridotte per il cartello destro
 const RSIGN_R = { w: 1.32, h: 0.50, t: 0.06, yaw: -0.57, hinge: new THREE.Vector3(2.6, 4.65, 2.5), shatterAt: 5 };
-const rightSign = { theta: 0, omega: -0.9, hits: 0, broken: false };
+const rightSign = { theta: 0, omega: -0.9, hits: 0, broken: false, pending: 0 };
 
 const rightSignPivot = new THREE.Group();
 rightSignPivot.position.copy(RSIGN_R.hinge);
@@ -1933,32 +2043,91 @@ rightSignSwing.add(rightSignMesh);
     rightSignPivot.add(plate);
   }
 }
+const RIGHT_SIGN_THEMES = [
+  { bg: '#24313d', border: '#e2b84a', text: '#f7e9c4', stroke: '#11161c' }, // Ardesia / Oro
+  { bg: '#7a1f1f', border: '#ffd166', text: '#fff3d6', stroke: '#2b0909' }, // Rosso allarme
+  { bg: '#1f4d3a', border: '#d8f3dc', text: '#f1faee', stroke: '#0c2219' }, // Verde militare
+  { bg: '#2b2d42', border: '#ef233c', text: '#edf2f4', stroke: '#11121c' }, // Blu notte / Rosso
+  { bg: '#d97706', border: '#1f2937', text: '#111827', stroke: '#fef3c7' }, // Giallo cantiere (testo scuro)
+  { bg: '#4a2c6d', border: '#f4a261', text: '#fff1e6', stroke: '#1e102e' }, // Viola arcade
+];
+function splitIntoTwoLines(text) {
+  const words = text.trim().split(/\s+/);
+  if (words.length < 2) return [text];
+
+  const mid = text.length / 2;
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  let acc = 0;
+
+  for (let i = 0; i < words.length - 1; i++) {
+    acc += words[i].length + (i > 0 ? 1 : 0);
+    const diff = Math.abs(acc - mid);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i + 1;
+    }
+  }
+
+  return [
+    words.slice(0, bestSplit).join(' '),
+    words.slice(bestSplit).join(' ')
+  ];
+}
 
 function setRandomRightSignPhrase() {
   const entry = RIGHT_SIGN_PHRASES[Math.floor(Math.random() * RIGHT_SIGN_PHRASES.length)];
   const phrase = typeof entry === 'function' ? entry() : entry;
+  const theme = RIGHT_SIGN_THEMES[Math.floor(Math.random() * RIGHT_SIGN_THEMES.length)];
 
   const c = rightSignCanvas.getContext('2d');
-  c.fillStyle = '#24313d';
+  c.fillStyle = theme.bg;
   c.fillRect(0, 0, 1024, 384);
-  c.strokeStyle = '#e2b84a';
+  c.strokeStyle = theme.border;
   c.lineWidth = 10;
   c.strokeRect(28, 28, 968, 328);
 
-  let fs = 112;
+  const fontStack = (size) => `900 ${size}px "Arial Black", Impact, Haettenschweiler, "Arial Narrow", sans-serif`;
+  const stretchY = 1.35; // Leggermente meno alto su 2 righe così non sfora dal bordo
+  const maxWidth = 860;
+
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.lineJoin = 'round';
-  c.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
-  while (c.measureText(phrase).width > 860 && fs > 44) {
+
+  // Se la frase è lunga (es. > 18 caratteri) e ha almeno 2 parole, spezzala su 2 righe
+  const lines = phrase.length > 18 && phrase.includes(' ')
+    ? splitIntoTwoLines(phrase)
+    : [phrase];
+
+  let fs = lines.length === 2 ? 96 : 112;
+  c.font = fontStack(fs);
+
+  const getMaxLineWidth = () => Math.max(...lines.map((l) => c.measureText(l).width));
+  while (getMaxLineWidth() > maxWidth && fs > 36) {
     fs -= 4;
-    c.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
+    c.font = fontStack(fs);
   }
-  c.strokeStyle = '#11161c';
-  c.lineWidth = 12;
-  c.strokeText(phrase, 512, 192);
-  c.fillStyle = '#f7e9c4';
-  c.fillText(phrase, 512, 192);
+
+  // Distanza verticale tra le 2 righe (già nello spazio scalato di stretchY)
+  const lineHeight = fs * 0.92;
+  const startY = lines.length === 2 ? -lineHeight / 2 : 0;
+
+  c.save();
+  c.translate(512, 192);
+  c.scale(1, stretchY);
+
+  c.strokeStyle = theme.stroke;
+  c.lineWidth = 12 / stretchY;
+  c.fillStyle = theme.text;
+
+  lines.forEach((line, i) => {
+    const y = startY + i * lineHeight;
+    c.strokeText(line, 0, y);
+    c.fillText(line, 0, y);
+  });
+
+  c.restore();
 
   rightSignTex.needsUpdate = true;
 }
@@ -2190,12 +2359,14 @@ if (!rightSign.broken) {
     hitRightSign(o, hit, new THREE.Vector3(o.body.v0.x, o.body.v0.y, o.body.v0.z), _sn);
   }
 }
+if (rightSign.pending > 0 && (rightSign.pending -= dt) <= 0) { resetRightSign(); }
     }
 
 // 3) Frantumazione + colpo per il cartello destro
 function shatterRightSign(center, vdir) {
   rightSign.broken = true;
   rightSignSwing.visible = false;
+  rightSign.pending = 4.0;
   const mats = [0x24313d, 0xe2b84a, 0x6b4425].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0 }));
   rightSignMesh.getWorldQuaternion(_sq);
   for (let i = 0; i < 18; i++) {
@@ -2454,7 +2625,7 @@ if (canMode) body.addEventListener('collide', (e) => canBump(entry, e));//modali
       }
       for (const l of lamps) { if (l.broken) continue; l.bulb.getWorldPosition(_gp); if (_gp.distanceTo(pos) < BOOM_RADIUS) l.pendingBreak = true; }
       if (!sign.broken) { signMesh.getWorldPosition(_gp); if (_gp.distanceTo(pos) < BOOM_RADIUS) { shatterSign(_gp.clone(), _gp.clone().sub(pos).setY(0).normalize()); sign.pending = 0; } }
-      if (!rightSign.broken) { rightSignMesh.getWorldPosition(_gp); if (_gp.distanceTo(pos) < BOOM_RADIUS) shatterRightSign(_gp.clone(), _gp.clone().sub(pos).setY(0).normalize()); }
+      if (!rightSign.broken) { rightSignMesh.getWorldPosition(_gp); if (_gp.distanceTo(pos) < BOOM_RADIUS) { shatterRightSign(_gp.clone(), _gp.clone().sub(pos).setY(0).normalize()); rightSign.pending = 0; } }
       for (const l of neon.letters) {
         if (l.dead) continue;
         _gp.set(l.mesh.position.x, SIGN.y, signZ + 0.1);
