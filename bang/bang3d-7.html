@@ -133,7 +133,7 @@
     <button type="button" data-w="1"><b>2</b><span class="wn">SHOTGUN</span><span class="ammo" id="ammo1"></span></button>
     <button type="button" data-w="2"><b>3</b><span class="wn">.44 MAGNUM</span><span class="ammo" id="ammo2"></span></button>
     <button type="button" data-w="3"><b>4</b><span class="wn">GATLING</span><span class="ammo" id="ammo3"></span></button>
-    <button type="button" data-w="4"><b>5</b><span class="wn">GRANATA</span><span class="ammo" id="ammo4"></span></button>
+    <button type="button" data-w="4"><b>5</b><span class="wn">GRENADE</span><span class="ammo" id="ammo4"></span></button>
     <!--button type="button" id="reload-btn" title="Reload (E)">&#8635;</button-->
   </div>
   <div id="menu" role="dialog" aria-modal="true" aria-labelledby="game-title">
@@ -1014,15 +1014,16 @@ const canBaseGeo = (() => {
     [R * 0.82, -H], [R * 0.96, -H + 0.035]
   ];
   const y0 = -H + 0.07, y1 = H - 0.14;
-  for (let i = 0; i <= 16; i++) pts.push([R, y0 + (y1 - y0) * i / 16]);
+  for (let i = 0; i <= 40; i++) pts.push([R, y0 + (y1 - y0) * i / 40]);
   pts.push(
     [R * 0.97, H - 0.11], [R * 0.90, H - 0.075], [R * 0.84, H - 0.045],
     [R * 0.83, H - 0.02], [R * 0.86, H], [R * 0.80, H - 0.004],
     [R * 0.78, H - 0.03], [0, H - 0.03]
   );
-  const geo = new THREE.LatheGeometry(pts.map(q => new THREE.Vector2(q[0], q[1])), 28);
+  const geo = new THREE.LatheGeometry(pts.map(q => new THREE.Vector2(q[0], q[1])), 56);
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   for (let i = 0; i < pos.count; i++) uv.setY(i, (pos.getY(i) + H) / (2 * H));
+  geo.setAttribute('aOrig', new THREE.BufferAttribute(Float32Array.from(pos.array), 3));
   return geo;
 })();
 	
@@ -1032,17 +1033,17 @@ const canBaseGeo = (() => {
 	
 	function makeCan() {
       const k = Math.floor(Math.random() * CAN_BRANDS.length);
-      const m = new THREE.Mesh(canBaseGeo.clone(), canMats[k]);                  // own geometry: each can dents on its own
+      const m = new THREE.Mesh(canBaseGeo.clone(), canDamageMat(canMats[k]));                  // own geometry: each can dents on its own
       m.castShadow = true;
       const tab = new THREE.Mesh(canTabGeo, canTopMat);
       tab.position.set(0, CAN.h / 2 - 0.014, 0.02);
-      m.add(tab);
+      m.add(tab); m.userData.tab = tab;
       m.userData.tint = CAN_BRANDS[k].hex;
       return m;
     }
     // Push the wall of the can inward around a point (can-local coordinates); dents accumulate.
     const canHoleGeo = new THREE.CircleGeometry(0.022, 12), canHoleMat = new THREE.MeshBasicMaterial({ color: 0x050505, side: THREE.DoubleSide });
-    function addCanHole(mesh, p, depth, s) {
+    function _oldAddCanHole(mesh, p, depth, s) {
       const r = Math.hypot(p.x, p.z) || 1e-6, nx = p.x / r, nz = p.z / r, rr = r - depth * 0.8;
       const h = new THREE.Mesh(canHoleGeo, canHoleMat);
       h.position.set(nx * rr, p.y, nz * rr); h.rotation.y = Math.atan2(nx, nz); h.scale.setScalar(s);
@@ -1101,7 +1102,7 @@ function dentCan(geo, p, depth, rad, dirLocal) {
 
 
 
-function hitCan(c, o, a, b, t1, t2) {
+function _oldHitCan(c, o, a, b, t1, t2) {
   (o.canHit || (o.canHit = new Set())).add(c);
   //const pw = o.body.power || 1;
   //const depth = Math.min(0.14, 0.065 + 0.04 * pw);
@@ -1143,6 +1144,146 @@ const rad = Math.min(0.32, 0.17 + 0.08 * pw);   // prende quasi metà altezza
     o.nudged = true;
     nudgeTable({ x: v.x / sp, z: v.z / sp }, 0.5 * pw);
   }
+}
+
+// ================= DANNI LATTINE: fori veri, accartocciamento, perdite di liquido, coperchio che salta =================
+const CAN_MAX_HOLES = 12;
+function canDamageMat(base) {
+  const m = base.clone(), holes = [];
+  for (let i = 0; i < CAN_MAX_HOLES; i++) holes.push(new THREE.Vector4(0, 0, 0, 0)); // x=angolo, y=altezza, z=seme, w=raggio (0 = nessun foro)
+  m.userData.holes = holes; m.userData.holeN = 0;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uHoles = { value: holes };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aOrig;\nvarying vec3 vLP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = aOrig;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLP;\nuniform vec4 uHoles[' + CAN_MAX_HOLES + '];')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+float holeRim = 1.0;
+{ float ang = atan(vLP.x, vLP.z);
+  for (int i = 0; i < ${CAN_MAX_HOLES}; i++) { vec4 h = uHoles[i]; if (h.w <= 0.0) continue;
+    float da = ang - h.x; da = atan(sin(da), cos(da));
+    vec2 d = vec2(da * ${CAN.r.toFixed(3)}, vLP.y - h.y);
+    float a = atan(d.y, d.x);
+    float jag = 0.72 + 0.28 * sin(a * 5.0 + h.z * 7.0) + 0.18 * sin(a * 11.0 + h.z * 3.0);
+    float q = length(d) / (h.w * jag);
+    if (q < 1.0) discard;
+    holeRim = min(holeRim, mix(0.2, 1.0, smoothstep(1.0, 1.7, q)));
+  } }`)
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= holeRim;');
+  };
+  m.customProgramCacheKey = () => 'canholes';
+  return m;
+}
+// vertice piu' vicino al punto d'impatto -> angolo/altezza ORIGINALI (il foro resta attaccato alla lamiera anche se poi si accartoccia)
+function canSpot(mesh, p) {
+  const pos = mesh.geometry.attributes.position, o = mesh.geometry.attributes.aOrig;
+  let best = 1e9, bi = 0;
+  for (let i = 0; i < pos.count; i++) { const dx = pos.getX(i) - p.x, dy = pos.getY(i) - p.y, dz = pos.getZ(i) - p.z, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; bi = i; } }
+  return { ang: Math.atan2(o.getX(bi), o.getZ(bi)), y: o.getY(bi), p: new THREE.Vector3(pos.getX(bi), pos.getY(bi), pos.getZ(bi)) };
+}
+function addCanHole(c, spot, s, pw) {
+  const m = c.mesh.material, ud = m.userData, i = ud.holeN++ % CAN_MAX_HOLES;
+  ud.holes[i].set(spot.ang, spot.y, Math.random() * 6.28, (0.024 + 0.014 * pw) * s * (0.8 + Math.random() * 0.5));
+  m.uniformsNeedUpdate = true;
+  (c.leaks || (c.leaks = [])).push({ p: spot.p, t: 0, life: 2 + Math.random() * 2, acc: 0 });
+  if (c.leaks.length > 5) c.leaks.shift();
+}
+// Accartocciamento: la lattina si schiaccia dall'alto, si gonfia a pieghe irregolari e si piega di lato.
+function crushCan(c, amt) {
+  const geo = c.mesh.geometry, pos = geo.attributes.position, H = CAN.h / 2, seed = Math.random() * 40;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), t = (y + H) / (2 * H);
+    const ny = -H + (y + H) * (1 - amt * 0.55 * (0.35 + 0.65 * t));
+    const rip = 1 + amt * (0.5 * Math.sin(y * 46 + seed) * (0.25 + t) + 0.22 * Math.sin(Math.atan2(x, z) * 3 + seed + t * 4));
+    const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + seed) * 43758.5453, n = h - Math.floor(h) - 0.5; // dipende solo dalla posizione: la cucitura non si apre
+    pos.setXYZ(i, x * rip + n * amt * 0.08 + amt * 0.45 * t * t * H, ny, z * rip + n * amt * 0.06);
+  }
+  c.hFrac = (c.hFrac || 1) * (1 - amt * 0.35);
+  pos.needsUpdate = true; _dirtyCanGeos.add(geo);
+}
+const lidGeo = new THREE.CylinderGeometry(CAN.r * 0.8, CAN.r * 0.8, 0.012, 20), canDebris = [];
+function popLid(c) {
+  c.lidGone = true;
+  const tab = c.mesh.userData.tab; if (tab) c.mesh.remove(tab);
+  canFrame(c);
+  const m = new THREE.Mesh(lidGeo, canTopMat);
+  m.position.set(0, -CAN.h / 2 + CAN.h * (c.hFrac || 1), 0).applyMatrix4(_cm);
+  scene.add(m);
+  canDebris.push({ m, t: 0, v: new THREE.Vector3((Math.random() - 0.5) * 3, 6 + Math.random() * 4, (Math.random() - 0.5) * 3), w: new THREE.Vector3((Math.random() - 0.5) * 30, 0, (Math.random() - 0.5) * 30) });
+  spawnBurst(m.position, c.mesh.userData.tint || 0xffffff, 24, 6, 0.2);
+}
+// Liquido che zampilla dai fori: un unico Points con pool fisso (niente oggetti nuovi per ogni goccia).
+let lkPts = null, lkI = 0;
+const LK_N = 360, lkV = new Float32Array(LK_N * 3), lkL = new Float32Array(LK_N), _lw = new THREE.Vector3(), _ln = new THREE.Vector3();
+function updateCanLeaks(dt) {
+  if (!lkPts) {
+    const g = new THREE.BufferGeometry(), p = new Float32Array(LK_N * 3);
+    for (let i = 0; i < LK_N; i++) p[i * 3 + 1] = -100;
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(LK_N * 3), 3));
+    lkPts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false }));
+    lkPts.frustumCulled = false; scene.add(lkPts);
+  }
+  const P = lkPts.geometry.attributes.position, C = lkPts.geometry.attributes.color;
+  let any = false;
+  for (const c of physicsObjects) {
+    if (!c.isCan || !c.leaks) continue;
+    const tc = c.tintC || (c.tintC = new THREE.Color(c.mesh.userData.tint || 0xffffff));
+    let framed = false;
+    for (const lk of c.leaks) {
+      if ((lk.t += dt) > lk.life) continue;
+      const k = 1 - lk.t / lk.life;
+      lk.acc += dt * 45 * k;
+      while (lk.acc >= 1) {
+        lk.acc--;
+        if (!framed) { canFrame(c); framed = true; }
+        const i = lkI++ % LK_N, sp = 1.2 + Math.random() * 2.8 * k;
+        _lw.copy(lk.p).applyMatrix4(_cm);
+        _ln.set(lk.p.x, 0, lk.p.z).normalize().applyQuaternion(_cq);
+        lkV[i * 3] = _ln.x * sp + (Math.random() - 0.5); lkV[i * 3 + 1] = _ln.y * sp + 0.8 + Math.random(); lkV[i * 3 + 2] = _ln.z * sp + (Math.random() - 0.5);
+        P.setXYZ(i, _lw.x, _lw.y, _lw.z); C.setXYZ(i, tc.r, tc.g, tc.b); lkL[i] = 0.9; any = true;
+      }
+    }
+  }
+  for (let i = 0; i < LK_N; i++) {
+    if (lkL[i] <= 0) continue;
+    any = true;
+    if ((lkL[i] -= dt) <= 0) { P.setY(i, -100); continue; }
+    lkV[i * 3 + 1] -= 9 * dt;
+    P.setXYZ(i, P.getX(i) + lkV[i * 3] * dt, P.getY(i) + lkV[i * 3 + 1] * dt, P.getZ(i) + lkV[i * 3 + 2] * dt);
+  }
+  if (any) { P.needsUpdate = true; C.needsUpdate = true; }
+  for (let i = canDebris.length - 1; i >= 0; i--) {
+    const d = canDebris[i]; d.t += dt; d.v.y -= 9 * dt;
+    d.m.position.addScaledVector(d.v, dt); d.m.rotation.x += d.w.x * dt; d.m.rotation.z += d.w.z * dt;
+    if (d.t > 1.6) { scene.remove(d.m); canDebris.splice(i, 1); }
+  }
+}
+function hitCan(c, o, a, b, t1, t2) {
+  (o.canHit || (o.canHit = new Set())).add(c);
+  const pw = o.body.power || 1;
+  const depth = Math.min(0.26, 0.14 + 0.07 * pw), rad = Math.min(0.36, 0.18 + 0.09 * pw);
+  const H = CAN.h / 2 - 0.03;
+  const e = new THREE.Vector3().lerpVectors(a, b, Math.max(0, Math.min(1, t1)));
+  const dirLocal = new THREE.Vector3().subVectors(b, a);
+  const x = (t2 !== undefined && t2 <= 1.2) ? new THREE.Vector3().lerpVectors(a, b, Math.max(0, Math.min(1, t2))) : null;
+  const exitOk = !!x && Math.abs(x.y) < H;
+  const spotE = canSpot(c.mesh, e), spotX = exitOk ? canSpot(c.mesh, x) : null;   // prima di deformare
+  dentCan(c.mesh.geometry, e, depth, rad, dirLocal);
+  addCanHole(c, spotE, 1, pw);
+  if (exitOk) { dentCan(c.mesh.geometry, x, depth * 0.8, rad * 1.1, dirLocal); addCanHole(c, spotX, 1.5, pw); } // il foro d'uscita e' piu' grande e frastagliato
+  c.dmg = (c.dmg || 0) + 0.6 + 0.9 * pw;                                        // danno cumulativo: ogni colpo la accartoccia un po' di piu'
+  const lvl = Math.min(4, Math.floor(c.dmg / 1.5));
+  while ((c.crushLvl || 0) < lvl) { c.crushLvl = (c.crushLvl || 0) + 1; crushCan(c, 0.2 + 0.05 * c.crushLvl); }
+  if (c.dmg >= 5 && !c.lidGone) popLid(c);                                      // al terzo/quarto colpo il coperchio salta via
+  const w = e.clone().applyMatrix4(_cm);
+  spawnBurst(w, c.mesh.userData.tint || 0xdbe6ef, 18, 5, 0.15);
+  const v = o.body.velocity, sp = Math.hypot(v.x, v.y, v.z) || 1, k = 1.1 * pw / sp;
+  c.body.wakeUp();
+  c.body.applyImpulse(new CANNON.Vec3(v.x * k, v.y * k, v.z * k), new CANNON.Vec3(w.x - c.body.position.x, w.y - c.body.position.y, w.z - c.body.position.z));
+  playGlassAudio('clink', 5);
+  if (!o.nudged) { o.nudged = true; nudgeTable({ x: v.x / sp, z: v.z / sp }, 0.5 * pw); }
 }
 // Swept test of every flying bullet against every can: a fast bullet never tunnels through a can.
 const _canBoundR = Math.hypot(CAN.r * 1.25, CAN.h * 0.55);
@@ -1189,7 +1330,7 @@ function sweepCans() {
       if (t2 < -0.15 || t1 > 1.15) continue;
 
       const yHit = _ca.y + (_cb.y - _ca.y) * Math.max(0, Math.min(1, t1));
-      if (Math.abs(yHit) > CAN.h / 2) continue;
+      if (yHit < -CAN.h / 2 || yHit > -CAN.h / 2 + CAN.h * (c.hFrac || 1)) continue;
 
       hitCan(c, o, _ca, _cb, t1, t2);
     }
@@ -1212,7 +1353,7 @@ function sweepCans() {
       if (sp > 1.4) playGlassAudio('clink', sp);
       const now = performance.now();
       if (sp < 3.2 || now - (item.dentAt || 0) < 120) return;
-      item.dentAt = now;
+      item.dentAt = now; if (sp > 8) crushCan(item, 0.12);
       const c = e.contact, ri = c.bi === item.body ? c.ri : c.rj;
       canFrame(item);
       const lp = new THREE.Vector3(item.body.position.x + ri.x, item.body.position.y + ri.y, item.body.position.z + ri.z).applyMatrix4(_cmInv);
@@ -1381,13 +1522,13 @@ function sweepCans() {
 
     function buildPyramid(swap) {
 	  if (swap) canMode = !canMode;   // glasses <-> cans at every shuffle
-      if (sign.broken) resetSign();
+      if (sign.broken || rightSign.broken) resetSign();
       resetNeon(); resetTable();
       // Remove existing glasses and projectiles.
             for (let i = physicsObjects.length - 1; i >= 0; i--) {
         world.removeBody(physicsObjects[i].body);
         scene.remove(physicsObjects[i].mesh);
-		if (physicsObjects[i].isCan) physicsObjects[i].mesh.geometry.dispose();
+		if (physicsObjects[i].isCan) { physicsObjects[i].mesh.geometry.dispose(); physicsObjects[i].mesh.material.dispose(); }
         if (physicsObjects[i].trail) {
           scene.remove(physicsObjects[i].trail);
           physicsObjects[i].trail.geometry.dispose();
@@ -1610,13 +1751,9 @@ function sweepCans() {
       sign.theta = 0; sign.omega = 1.2; sign.hits = 0; sign.broken = false;
       signSwing.visible = true; signSwing.rotation.x = 0;
       while (signMesh.children.length) signMesh.remove(signMesh.children[0]); // holes + lodged bullets
-	  
-	  if (!rightSign.broken) { // il cartello di destra rotto NON viene ripristinato; se e' intero si azzerano solo colpi e fori
-	    rightSign.theta = 0; rightSign.omega = -1.2; rightSign.hits = 0;
-	    rightSignSwing.rotation.x = 0;
-	    while (rightSignMesh.children.length) rightSignMesh.remove(rightSignMesh.children[0]);
-	  }
-
+	  rightSign.theta = 0; rightSign.omega = -1.2; rightSign.hits = 0; rightSign.broken = false;
+	  rightSignSwing.visible = true; rightSignSwing.rotation.x = 0;
+      while (rightSignMesh.children.length) rightSignMesh.remove(rightSignMesh.children[0]);
       setRandomRightSignPhrase();
     }
 	
@@ -2208,6 +2345,7 @@ if (canMode) body.addEventListener('collide', (e) => canBump(entry, e));//modali
         if (o.trail || o.broken || !o.body || o.body.mass === 0) continue;
         const b = o.body, dx = b.position.x - pos.x, dy = b.position.y - pos.y, dz = b.position.z - pos.z, d = Math.max(0.4, Math.hypot(dx, dy, dz));
         if (o.isGlass && d < BOOM_RADIUS) { o.broken = true; continue; }
+        if (o.isCan && d < BOOM_RADIUS) { for (let n = 0; n < 3; n++) crushCan(o, 0.32); o.dmg = 9; o.crushLvl = 4; for (let n = 0; n < 4; n++) { const an = Math.random() * 6.283, yy = (Math.random() - 0.5) * CAN.h * 0.8 * (o.hFrac || 1); addCanHole(o, canSpot(o.mesh, new THREE.Vector3(Math.sin(an) * CAN.r, yy, Math.cos(an) * CAN.r)), 1.8, 1); } if (!o.lidGone) popLid(o); }
         const k = 20 / (1 + 0.45 * d);
         b.wakeUp(); b.velocity.x += dx / d * k; b.velocity.y += dy / d * k + 4; b.velocity.z += dz / d * k;
         b.angularVelocity.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
@@ -2229,7 +2367,7 @@ if (canMode) body.addEventListener('collide', (e) => canBump(entry, e));//modali
       }
     }
     function updateGrenades(dt) {
-      if (boomResetT > 0 && (boomResetT -= dt) <= 0) { boomResetT = 0; buildPyramid(); }   // ripristina bicchieri, lampade, cartelli, neon, tavolo
+      if (boomResetT > 0 && (boomResetT -= dt) <= 0) { boomResetT = 0; buildPyramid(true); }   // ripristina bicchieri, lampade, cartelli, neon, tavolo
       for (let i = grenades.length - 1; i >= 0; i--) {
         const g = grenades[i];
         g.mesh.position.copy(g.body.position); g.mesh.quaternion.copy(g.body.quaternion);
@@ -2827,7 +2965,7 @@ else if (w.id === 'shotgun') {
       updateTable(dt);
       world.step(fast ? 1 / 180 : 1 / 60, dt, fast ? 8 : 3);
       syncTable();
-	  sweepCans();//modalita cocacola
+	  sweepCans(); updateCanLeaks(dt);//modalita cocacola
       updateSign(dt);
       updateLamps(dt); // small fixed step: fast bullets do not tunnel
       updateGrenades(dt); updateBooms(dt);
