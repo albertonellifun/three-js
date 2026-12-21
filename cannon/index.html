@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#102436">
+<title>Cannon Crash — Pirate Island</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--gold:#ffda78;--edge:#de9e42;--panel:linear-gradient(#243a47,#101c2b 76%);--pad:clamp(12px,2.2vw,32px)}
+body{margin:0;overflow:hidden;color:#fff4cf;background:#142636;font:700 15px Arial,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+canvas,#game,#shade{display:block;position:fixed;inset:0;touch-action:none}
+canvas{cursor:crosshair}
+#shade{pointer-events:none;background:radial-gradient(ellipse at 50% 43%,transparent 56%,#25334429 95%,#09182766),linear-gradient(#13294344,transparent 18%,transparent 77%,#1c131333)}
+header,footer{position:fixed;left:max(var(--pad),env(safe-area-inset-left));right:max(var(--pad),env(safe-area-inset-right));display:flex;justify-content:space-between;pointer-events:none;gap:8px}
+header{top:max(12px,env(safe-area-inset-top));align-items:center}
+footer{bottom:max(var(--pad),env(safe-area-inset-bottom));align-items:flex-end}
+svg{width:1.3em;height:1.3em;vertical-align:middle;fill:currentColor;flex:none}
+.brand{display:flex;align-items:center;gap:9px;text-align:center;filter:drop-shadow(0 3px 2px #11273ab0);white-space:nowrap}
+.brand svg{width:51px;height:51px;color:#172435;filter:drop-shadow(0 1px #ffedb2)}
+.brand b,.brand em{display:block;font:1000 clamp(19px,2.2vw,34px)/1 Georgia,serif;letter-spacing:-.04em;color:#fff0b4;-webkit-text-stroke:3px #392026;paint-order:stroke fill;text-shadow:0 3px #703b23}
+.brand em{margin-top:4px;font-size:12px;letter-spacing:.23em;text-transform:uppercase;color:#ffca4e}
+.panel,button,a.round{background:var(--panel);border:2px solid var(--edge);border-radius:16px;box-shadow:inset 0 0 0 2px #091620,inset 0 4px 0 #ffffff33,0 3px 0 #502819,0 6px 12px #291c2144;color:#fff2ce;text-shadow:0 2px 1px #1a1216}
+.stats{display:flex;padding:8px 0;align-items:center;border-radius:25px}
+.stat{padding:0 clamp(12px,1.6vw,26px);text-align:center;min-width:74px;white-space:nowrap}
+.stat+.stat{border-left:1px solid #d3913d66}
+small{display:block;font-size:10px;text-transform:uppercase;color:var(--gold);letter-spacing:1.45px}
+strong{font:900 22px/1.12 Georgia,serif;font-variant-numeric:tabular-nums}
+.stat svg{width:18px;height:18px;margin:-5px 4px 0 0;color:var(--gold)}
+#loot{color:#ffdf60;display:inline-block}
+.mission{padding:12px 16px;min-width:182px}
+.mission div{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.mission svg{color:var(--gold);margin-right:6px}
+.mission small{margin-top:8px;letter-spacing:1px}
+.mission span{color:#fff7d8}
+.track{margin-top:7px;height:7px;background:#091723;border-radius:6px;overflow:hidden}
+#progress{height:100%;width:0;background:linear-gradient(#ffed95,#e49821);transition:width .26s}
+button,a.round{cursor:pointer;pointer-events:auto;font:900 15px Georgia,serif;padding:12px 18px;transition:transform .12s,filter .15s;touch-action:manipulation}
+a.round{display:grid;place-items:center;text-decoration:none;padding:0}
+button:active,a.round:active{transform:translateY(3px) scale(.96)}
+button svg{pointer-events:none}
+button:focus-visible,a.round:focus-visible{outline:3px solid white;outline-offset:4px}
+.controls{display:flex;align-items:flex-end;gap:14px}
+.round{width:48px;height:48px;border-radius:50%;padding:0;color:var(--gold);font:700 24px Arial}
+.round svg{width:22px;height:22px}
+#mute[aria-pressed=true] svg{opacity:.44}
+.fire{background:radial-gradient(ellipse at 50% 12%,#ff8433,#e73918 47%,#8e1612 85%);border:4px solid #ffda70;box-shadow:0 0 0 3px #743412,inset 0 0 0 3px #832410,inset 0 7px 0 #fff5ce61,0 7px 0 #703319,0 11px 15px #3619115e;color:#fff7d8;text-shadow:0 3px 1px #7b2111}
+#fire{width:clamp(94px,10vw,130px);aspect-ratio:1;padding:0 0 7px;border-radius:50%;display:grid;justify-items:center;align-content:center;font:1000 clamp(24px,2.6vw,34px)/1 Georgia,serif;letter-spacing:-1px}
+#fire svg{color:#ffdf76;width:1.36em;height:1.36em;filter:drop-shadow(0 2px #a51d0e)}
+#fire:disabled{filter:saturate(.45) brightness(.82)}
+#hint{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);pointer-events:none;text-align:center;color:#fff9da;font-size:11px;letter-spacing:1.4px;text-shadow:0 2px 3px #301813;white-space:nowrap;padding:7px 14px;border-radius:24px;background:#3c211b88;transition:opacity .35s}
+#reticle{position:fixed;left:0;top:0;border:2px solid white;box-shadow:0 0 0 1px #3c211ba8,0 1px 5px #29111299,inset 0 0 0 1px #3c211b66;width:25px;height:25px;border-radius:50%;pointer-events:none;will-change:transform}
+#reticle:after{content:'';position:absolute;inset:8px;background:#ffeb65;border-radius:50%;box-shadow:0 0 3px #391405}
+#reticle.off{opacity:.45}
+#win,#error{position:fixed;inset:0;z-index:30;background:#06162488;display:grid;place-items:center;text-align:center}
+[hidden]{display:none!important}
+.card{padding:28px 22px;width:min(90vw,400px);border-radius:25px;animation:arrive .28s ease-out}
+.card svg{width:58px;height:58px;color:var(--gold)}
+h1{font:900 32px/1 Georgia,serif;margin:9px 0;color:var(--gold)}
+.card p{line-height:1.6;font-size:14px}
+.card button{margin:6px 3px 0}
+#start-screen{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overflow:auto;background:radial-gradient(ellipse at 50% 42%,#0d2136a8 0,#091a2be8 65%,#071321f2 100%);text-align:center}
+.start-card{position:relative;width:min(100%,520px);padding:clamp(22px,5vh,42px) clamp(20px,6vw,48px);border:3px solid #e8ad4c;border-radius:28px;background:linear-gradient(155deg,#274150f2,#111d2bf5 72%);box-shadow:inset 0 0 0 3px #081521, inset 0 5px 0 #ffffff26,0 12px 35px #06111acc,0 0 35px #eaa83c24;animation:arrive .45s ease-out}
+.start-mark{width:clamp(62px,11vh,92px);height:clamp(62px,11vh,92px);color:#182536;filter:drop-shadow(0 3px #e3a23d)}
+.start-eyebrow{display:block;margin:8px 0 2px;color:#ffdc79;font:900 11px/1 Arial,sans-serif;letter-spacing:.28em;text-transform:uppercase}
+.start-card h1{margin:8px 0 0;color:#fff0b4;font:1000 clamp(28px,8vw,60px)/.95 Georgia,serif;letter-spacing:-.055em;white-space:nowrap;-webkit-text-stroke:1px #75421f;text-shadow:0 4px #663523}
+.start-subtitle{display:block;margin-top:8px;color:#ffca4e;font:900 clamp(14px,3vw,19px)/1 Georgia,serif;letter-spacing:.27em;text-transform:uppercase}
+.start-copy{max-width:370px;margin:17px auto 20px;color:#f6e8c8;font:600 clamp(13px,2.4vw,16px)/1.5 Arial,sans-serif}
+#play{display:flex;align-items:center;justify-content:center;gap:12px;width:min(100%,310px);min-height:76px;margin:0 auto;padding:10px 24px;border:4px solid #ffdc72;border-radius:50px;background:radial-gradient(ellipse at 50% 10%,#ffb84f,#e7491c 58%,#8d1b14);box-shadow:0 0 0 3px #743412,inset 0 0 0 3px #8f2b1d,inset 0 6px 0 #fff6cf66,0 7px 0 #613017,0 12px 18px #090e17a8;color:#fff6d8;text-shadow:0 3px #732011;font:1000 clamp(25px,6vw,34px)/1 Georgia,serif;letter-spacing:.04em}
+#play svg{width:48px;height:48px;color:#ffdf76;filter:drop-shadow(0 2px #a51d0e)}
+#play:active{transform:translateY(4px) scale(.98)}
+.start-credits{margin:22px 0 0;color:#d9c89f;font:600 11px/1.6 Arial,sans-serif;letter-spacing:.04em}
+.start-credits a{color:#ffda78;text-underline-offset:2px}
+.start-credits a:focus-visible{outline:2px solid white;outline-offset:2px}
+.start-credits strong{display:block;margin-bottom:3px;color:#ffda78;font:900 10px/1.4 Arial,sans-serif;letter-spacing:.18em;text-transform:uppercase}
+body.intro header,body.intro footer,body.intro #hint,body.intro #reticle{visibility:hidden}
+@keyframes arrive{from{opacity:0;transform:scale(.87)}}
+@media(max-width:760px){
+  .brand svg{width:36px;height:36px}.brand{gap:5px}.brand b{font-size:17px}.brand em{font-size:9px}
+  .stat{min-width:56px;padding:0 9px}small{font-size:8px;letter-spacing:1px}strong{font-size:18px}
+  .stat svg{width:14px;height:14px}.stats{padding:6px 0}.mission{min-width:119px;padding:9px 11px}
+  .mission div{gap:6px}.mission small{font-size:8px}.controls{gap:8px}.round{width:44px;height:44px}
+  #hint{font-size:9px;letter-spacing:.8px;padding:5px 9px}
+}
+@media(max-width:530px) and (min-height:501px){
+  header{flex-direction:column;gap:10px}.stats{width:min(100%,380px)}.stat{flex:1;padding:0 5px}
+  .brand b{font-size:clamp(14px,4.3vw,19px)}.brand svg{width:30px;height:30px}
+  .controls{flex-direction:column;align-items:center;gap:6px}#fire{width:clamp(76px,22vw,94px)}
+  #mute,#reset,#privacy{position:fixed;top:max(9px,env(safe-area-inset-top));width:40px;height:40px}
+  #reset{right:var(--pad)}#mute{left:var(--pad)}#privacy{left:calc(var(--pad) + 46px)}.round svg{width:19px;height:19px}
+  .mission{min-width:96px;padding:8px}
+  #hint{display:none}
+}
+@media(max-width:385px) and (min-height:501px){.brand svg{display:none}}
+@media(max-width:365px){.stat:last-child svg{display:none}}
+@media(max-height:500px){
+  :root{--pad:10px}header{top:7px}.brand svg{width:32px;height:32px}.brand b{font-size:17px}.brand em{font-size:8px}
+  .stats{padding:5px 0}.stat{padding:0 9px;min-width:50px}.stat svg{display:none}strong{font-size:16px}small{font-size:8px}
+  .mission{min-width:105px;padding:7px 10px}.mission small{margin-top:4px;font-size:8px}.track{height:5px}
+  .controls{gap:7px}.round{width:42px;height:42px}#fire{width:78px;font-size:21px}#hint{display:none}
+  .card{padding:13px}.card svg{display:none}
+}
+@media(max-height:500px) and (max-width:550px){
+  .brand{display:none}.stats{margin:auto}.controls{flex-direction:column;align-items:flex-end}
+  #mute,#reset{position:fixed;top:7px}#mute{left:6px}#reset{right:6px}
+  #fire{width:68px;font-size:17px}.mission{min-width:78px;padding:7px}.mission div{gap:3px}
+  .mission small{letter-spacing:0}.stat{padding:0 5px;min-width:46px}
+}
+@media(max-height:500px){
+  #start-screen{padding:10px}
+  .start-card{width:min(100%,650px);padding:13px 24px}
+  .start-mark{display:none}
+  .start-eyebrow{margin-top:0;font-size:9px}
+  .start-card h1{font-size:clamp(32px,8vh,46px)}
+  .start-subtitle{margin-top:5px;font-size:13px}
+  .start-copy{margin:9px auto 11px;font-size:12px}
+  #play{min-height:55px;width:min(100%,260px);font-size:24px}
+  #play svg{width:34px;height:34px}
+  .start-credits{margin-top:11px;font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){.start-card{animation:none}#play{transition:none}}
+</style>
+</head>
+<body class="intro">
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true">
+  <symbol id="skull" viewBox="0 0 64 64">
+    <path d="M8 8L56 56M56 8L8 56" stroke="#39232a" stroke-width="10" stroke-linecap="round"/>
+    <path d="M8 8L56 56M56 8L8 56" stroke="#ffd071" stroke-width="5" stroke-linecap="round"/>
+    <path d="M20 44C3 40 4 10 32 10s29 30 12 34v10H20z" fill="#fff3c6" stroke="#31202a" stroke-width="4"/>
+    <path d="M13 25Q29-4 51 21L45 9Q28-4 12 13Z" fill="#dc3219" stroke="#39212a" stroke-width="3"/>
+    <path d="M16 26l13 4c0 14-17 9-13-4m32 0-13 4c0 14 17 9 13-4M32 36l-4 7h8zM26 48h3v7h-3zm9 0h3v7h-3z"/>
+  </symbol>
+  <symbol id="flame" viewBox="0 0 32 32"><path d="M15 2C20 13 4 12 9 23c-4-3-4-8-4-8-4 20 26 20 22 1l-3-6c1 6-2 7-2 7C22 9 21 6 15 2Z"/><path d="M16 16c0 6-9 9 0 14 8-2 3-11 0-14" fill="#fffde7"/></symbol>
+  <symbol id="coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#fbad1d" stroke="#ffec88" stroke-width="2"/><path d="M12 4l5 8-5 8-5-8z" fill="#fff4ae"/></symbol>
+  <symbol id="cup" viewBox="0 0 24 24"><path d="M5 2h14v2h5c0 6-2 9-7 9l-3 3v3h4v3H6v-3h4v-3l-3-3C2 13 0 10 0 4h5zm0 4H2q1 4 4 5zm14 0-1 5q3-1 4-5z"/></symbol>
+</svg>
+<div id="game"></div><div id="shade"></div>
+<header>
+  <div class="brand"><svg><use href="#skull"/></svg><div><b>CANNON CRASH</b><em>Pirate Island</em></div></div>
+  <div class="stats panel">
+    <div class="stat"><small>Level</small><strong id="level">01</strong></div>
+    <div class="stat"><small>Shots</small><strong id="shots">00</strong></div>
+    <div class="stat"><small>Treasure</small><svg><use href="#coin"/></svg><strong id="loot">0</strong></div>
+    <div class="stat"><small>Best</small><svg><use href="#cup"/></svg><strong id="best">—</strong></div>
+  </div>
+</header>
+<div id="reticle"></div>
+<div id="hint">DESTROY EVERY TARGET · DRAG TO AIM</div>
+<footer>
+  <div class="mission panel">
+    <div><small>Score</small><strong id="score">0</strong></div>
+    <small>Targets <span id="count"></span></small>
+    <div class="track"><div id="progress"></div></div>
+  </div>
+  <div class="controls">
+    <a id="privacy" class="round" href="https://www.google.com" target="_blank" rel="noopener noreferrer" aria-label="Privacy policy" title="Privacy policy"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1a6 6 0 0 0-6 6v3H4.5A1.5 1.5 0 0 0 3 11.5v10A1.5 1.5 0 0 0 4.5 23h15a1.5 1.5 0 0 0 1.5-1.5v-10a1.5 1.5 0 0 0-1.5-1.5H18V7a6 6 0 0 0-6-6zm-3.5 6a3.5 3.5 0 0 1 7 0v3h-7zM12 14a2 2 0 0 1 1 3.73V20h-2v-2.27A2 2 0 0 1 12 14z"/></svg></a>
+    <button id="mute" class="round" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 8h5l6-5v18l-6-5H2z"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    <button id="reset" class="round" aria-label="Restart (R)" title="Restart (R)">↻</button>
+    <button id="fire" class="fire" aria-label="Fire (Space)"><svg aria-hidden="true"><use href="#flame"/></svg>FIRE</button>
+  </div>
+</footer>
+<div id="win" hidden role="dialog" aria-modal="true" aria-labelledby="title">
+  <div class="panel card">
+    <svg><use href="#cup"/></svg><small id="result"></small>    <h1 id="title">Island Conquered!</h1>
+        <p id="summary"></p><button id="again">Retry</button><button id="next" class="fire">Next ›</button>
+  </div>
+</div>
+<div id="error" hidden role="alert"><div class="card panel" id="message"></div></div>
+<section id="start-screen" role="dialog" aria-modal="true" aria-labelledby="start-title">
+  <div class="start-card">
+    <svg class="start-mark" aria-hidden="true"><use href="#skull"/></svg>
+    <small class="start-eyebrow">A swashbuckling physics adventure</small>
+    <h1 id="start-title">CANNON CRASH</h1>
+    <span class="start-subtitle">Pirate Island</span>
+    <p class="start-copy">Aim true, claim the gold, and try not to wake the TNT. The parrots are taking bets.</p>
+    <button id="play" type="button"><svg aria-hidden="true"><use href="#flame"/></svg><span>PLAY</span></button>
+    <p class="start-credits"><strong>Built with</strong><a href="https://threejs.org/" target="_blank" rel="noopener noreferrer">Three.js</a> &amp; <a href="https://schteppe.github.io/cannon.js/" target="_blank" rel="noopener noreferrer">Cannon.js</a><br>Forged for high seas and questionable treasure maps.<br>MIT License: <a href="https://github.com/mrdoob/three.js/blob/r151/LICENSE" target="_blank" rel="noopener noreferrer">Three.js</a> · <a href="https://github.com/schteppe/cannon.js/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">Cannon.js</a></p>
+  </div>
+</section>
+<script src="./three-r151.min.js"></script>
+<script>window.THREE || document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.151.3/build/three.min.js" integrity="sha384-B9LbxMX+MkXJgqxUEuDUxNSovziHQMeI+nVvNMk1GKDYuPXaHprcXD0VuFwWdlii" crossorigin="anonymous"><\/script>');</script>
+<script src="./cannon-r062.min.js"></script>
+<script>window.CANNON || document.write('<script src="https://cdn.jsdelivr.net/npm/cannon@0.6.2/build/cannon.min.js" integrity="sha384-I+vlbhtggPtDgOcGQ3rwhQl9JEO7qonTByw9baD7Vlc+1bJdn2ucktJAsbo3nmGA" crossorigin="anonymous"><\/script>');</script>
+<script src="./physics.js"></script>
+<script src="./cannon.js"></script>
+<script src="./level.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+function fail(message) {
+  $('message').textContent = message;
+  $('error').hidden = false;
+}
+if (!window.THREE || THREE.REVISION !== '151' || !window.CANNON || CANNON.version !== '0.6.2' ||
+    !window.PlayerCannon || !window.Physics || !window.Level) {
+  fail('Unable to start the game. Check the local files, Three.js r151 and Cannon.js 0.6.2.');
+  return;
+}
+THREE.ColorManagement.enabled = true;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(43, 1, .12, 190);
+const canvas = document.createElement('canvas');
+canvas.addEventListener('webglcontextcreationerror', () => fail('WebGL is not available on this device.'));
+canvas.addEventListener('webglcontextlost', () => fail('Rendering stopped. Reload the page to continue.'));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('game').appendChild(canvas);
+scene.fog = new THREE.FogExp2(0x97ddeb, .012);
+scene.add(new THREE.HemisphereLight(0xfff6f0, 0xe5a66c, .58));
+const sun = new THREE.DirectionalLight(0xffe7c9, 1.9);
+sun.position.set(12, 15, 11);
+sun.target.position.set(0, 0, 6);
+sun.castShadow = true;
+const shadowSize = Math.min(innerWidth, innerHeight) < 600 ? 1024 : 1536;
+sun.shadow.mapSize.set(shadowSize, shadowSize);
+Object.assign(sun.shadow.camera, { left:-14, right:14, top:14, bottom:-14, near:.2, far:44 });
+sun.shadow.bias = -.00025;
+sun.shadow.normalBias = .022;
+scene.add(sun, sun.target);
+const rim = new THREE.DirectionalLight(0xbdeaff, .74);
+rim.position.set(-6, 5, -9);
+scene.add(rim);
+
+// A small sky reflection map keeps the original iron and brass readable in shadow.
+const sky = document.createElement('canvas');
+sky.width = 256;
+sky.height = 128;
+const ctx = sky.getContext('2d'), gradient = ctx.createLinearGradient(0, 0, 0, 128);
+for (const [t,c] of [[0,'#23629d'],[.42,'#91c5e6'],[.51,'#162235'],[.59,'#986641'],[1,'#321c1a']]) gradient.addColorStop(t,c);
+ctx.fillStyle = gradient;
+ctx.fillRect(0, 0, 256, 128);
+ctx.fillStyle = '#fff';
+ctx.fillRect(36, 12, 42, 41);
+const reflection = new THREE.CanvasTexture(sky);
+reflection.mapping = THREE.EquirectangularReflectionMapping;
+reflection.encoding = THREE.sRGBEncoding;
+scene.environment = reflection;
+
+// Procedural audio: layered oscillators and filtered noise through a soft-clip bus, a generated
+// convolution reverb and a master compressor. Real samples can replace any recipe in `recipes`.
+let audio = null, master, drive, wet, white, brown, muted = false, gull = 6;
+const lastPlayed = {}, gaps = { loot:.07, wood:.06, boom:.09, crackle:.05, splash:.08, fuse:.05, shipHit:.05, palm:.1, ignite:.1 };
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+function noiseBuffer(seconds, red) {
+  const buffer = audio.createBuffer(1, Math.floor(audio.sampleRate * seconds), audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < data.length; i++) {
+    const n = Math.random() * 2 - 1;
+    data[i] = red ? (last = (last + .02 * n) / 1.02) * 3.5 : n;
+  }
+  return buffer;
+}
+function buildAudio(context) {
+  audio = context;
+  master = audio.createGain();
+  master.gain.value = .85;
+  const limiter = audio.createDynamicsCompressor();
+  limiter.threshold.value = -14;
+  limiter.knee.value = 10;
+  limiter.ratio.value = 5;
+  limiter.attack.value = .003;
+  limiter.release.value = .25;
+  master.connect(limiter).connect(audio.destination);
+  drive = audio.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(2.2 * (i / 511.5 - 1)) / Math.tanh(2.2);
+  drive.curve = curve;
+  drive.connect(master);
+  const length = Math.floor(audio.sampleRate * 2.3), impulse = audio.createBuffer(2, length, audio.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = impulse.getChannelData(c);
+    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.8);
+  }
+  const reverb = audio.createConvolver();
+  reverb.buffer = impulse;
+  wet = audio.createGain();
+  wet.gain.value = .32;
+  wet.connect(reverb).connect(master);
+  white = noiseBuffer(2, false);
+  brown = noiseBuffer(3, true);
+  // Surf: low rumble and a hiss that swell together like waves breaking on the shore.
+  const swell = audio.createOscillator(), surf = audio.createGain();
+  swell.frequency.value = .085;
+  surf.gain.value = .5;
+  for (const [buffer, type, frequency, level, depth] of [[brown, 'lowpass', 430, .075, .05], [white, 'bandpass', 1150, .011, .009]]) {
+    const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), gain = audio.createGain(), mod = audio.createGain();
+    source.buffer = buffer;
+    source.loop = true;
+    filter.type = type;
+    filter.frequency.value = frequency;
+    filter.Q.value = .6;
+    gain.gain.value = level;
+    mod.gain.value = depth;
+    swell.connect(mod).connect(gain.gain);
+    source.connect(filter).connect(gain).connect(surf);
+    source.start();
+  }
+  surf.connect(master);
+  swell.start();
+}
+// Envelope → optional stereo pan → bus (dry or driven), with an optional reverb send.
+function envelope(t, peak, attack, decay, { send = 0, pan = 0, bus = master } = {}) {
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(.0001, t);
+  gain.gain.exponentialRampToValueAtTime(peak, t + attack);
+  gain.gain.exponentialRampToValueAtTime(.0001, t + attack + decay);
+  let out = gain;
+  if (pan && audio.createStereoPanner) {
+    out = audio.createStereoPanner();
+    out.pan.value = pan;
+    gain.connect(out);
+  }
+  out.connect(bus);
+  if (send) {
+    const s = audio.createGain();
+    s.gain.value = send;
+    out.connect(s).connect(wet);
+  }
+  return gain;
+}
+function tone(type, from, to, t, decay, peak, options = {}) {
+  const osc = audio.createOscillator(), attack = options.attack || .004;
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t);
+  if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, t + attack + decay);
+  osc.connect(envelope(t, peak, attack, decay, options));
+  osc.start(t);
+  osc.stop(t + attack + decay + .05);
+}
+function hiss(buffer, type, from, to, t, decay, peak, options = {}) {
+  const source = audio.createBufferSource(), filter = audio.createBiquadFilter(), attack = options.attack || .004;
+  source.buffer = buffer;
+  source.loop = true;
+  filter.type = type;
+  filter.Q.value = options.q || .7;
+  filter.frequency.setValueAtTime(from, t);
+  if (to !== from) filter.frequency.exponentialRampToValueAtTime(to, t + attack + decay);
+  source.connect(filter).connect(envelope(t, peak, attack, decay, options));
+  source.start(t, Math.random() * 1.5);
+  source.stop(t + attack + decay + .05);
+}
+const recipes = {
+  fire(t) {
+    tone('sine', 128, 36, t, .62, .95, { bus: drive });
+    tone('triangle', 74, 31, t, .95, .42, { bus: drive });
+    hiss(white, 'bandpass', 3200, 700, t, .11, .75, { q: .9 });
+    hiss(brown, 'lowpass', 2300, 110, t, 1.25, 1.1, { bus: drive, send: .55 });
+    hiss(white, 'lowpass', 1100, 240, t + .05, 1.7, .12, { attack: .08, send: .7 });
+  },
+  boom(t) {
+    tone('sine', 96, 24, t, 1.2, 1, { bus: drive });
+    hiss(brown, 'lowpass', 2600, 70, t, 2.3, 1.25, { bus: drive, send: .7 });
+    hiss(white, 'bandpass', 2800, 420, t, .38, .55, { q: .8, send: .3 });
+    for (let i = 0; i < 6; i++) {
+      hiss(white, 'highpass', 2600, 2600, t + rand(.25, 1.1), .045, rand(.05, .14), { pan: rand(-.7, .7), send: .3 });
+    }
+  },
+  wood(t) {
+    tone('triangle', 210, 92, t, .13, .32);
+    for (let i = 0; i < 3; i++) {
+      hiss(white, 'bandpass', rand(650, 1500), rand(300, 600), t + i * rand(.025, .06), .07, rand(.25, .4), { q: 3.5, send: .2 });
+    }
+  },
+  loot(t) {
+    const notes = [1318.5, 1568, 1760, 2093, 2349.3, 2637];
+    for (let i = 0; i < 2; i++) {
+      const f = notes[Math.floor(Math.random() * notes.length)], at = t + i * .055, pan = rand(-.3, .3);
+      tone('sine', f, f, at, .42, .11, { send: .35, pan });
+      tone('sine', f * 2.76, f * 2.76, at, .12, .035, { pan });
+      tone('sine', f * 5.4, f * 5.4, at, .05, .018, { pan });
+    }
+  },
+  fuse(t) {
+    hiss(white, 'highpass', 3600, 6500, t, .28, .13, { attack: .02 });
+    hiss(white, 'bandpass', 1800, 1800, t + .03, .03, .1, { q: 2 });
+  },
+  splash(t) {
+    tone('sine', 340, 75, t, .13, .32);
+    hiss(white, 'bandpass', 1500, 380, t, .7, .55, { attack: .012, q: .8, send: .35 });
+    hiss(white, 'highpass', 5000, 2500, t + .05, .5, .1, { attack: .03 });
+  },
+  shipHit(t) {
+    tone('triangle', 150, 58, t, .3, .5, { bus: drive });
+    hiss(brown, 'lowpass', 1700, 180, t, .55, .85, { bus: drive, send: .45 });
+    for (let i = 0; i < 4; i++) {
+      hiss(white, 'bandpass', rand(500, 1300), rand(250, 500), t + rand(0, .14), .09, rand(.2, .35), { q: 4, send: .3 });
+    }
+  },
+  sink(t) {
+    hiss(brown, 'lowpass', 420, 60, t, 5, .7, { attack: 1.1, send: .5 });
+    for (let i = 0; i < 3; i++) {
+      const at = t + .4 + i * 1.3, creak = audio.createOscillator(), filter = audio.createBiquadFilter();
+      creak.type = 'sawtooth';
+      creak.frequency.setValueAtTime(rand(52, 70), at);
+      creak.frequency.linearRampToValueAtTime(rand(38, 48), at + 1.1);
+      filter.type = 'bandpass';
+      filter.frequency.value = rand(520, 820);
+      filter.Q.value = 7;
+      creak.connect(filter).connect(envelope(at, .12, .25, .9, { send: .5, pan: -.4 }));
+      creak.start(at);
+      creak.stop(at + 1.25);
+    }
+    for (let i = 0; i < 14; i++) {
+      const f = rand(380, 900), at = t + rand(.8, 5.5);
+      tone('sine', f, f * 1.9, at, .06, .05, { send: .3, pan: rand(-.6, -.1) });
+    }
+  },
+  palm(t) {
+    hiss(white, 'highpass', 2200, 1200, t, .08, .7, { send: .3 });
+    tone('triangle', 180, 70, t, .22, .4);
+    hiss(white, 'bandpass', 4200, 2400, t + .03, .9, .22, { attack: .06, q: .5, send: .4 });
+    tone('sine', 92, 38, t + .55, .3, .55, { bus: drive });
+    hiss(brown, 'lowpass', 600, 120, t + .55, .4, .4, { send: .3 });
+  },
+  ignite(t, pan = 0) {
+    tone('triangle', 175, 68, t, .2, .38, { pan });
+    hiss(white, 'highpass', 2400, 1400, t, .07, .55, { send: .3, pan });
+    hiss(white, 'bandpass', 380, 2600, t + .04, .75, .4, { attack: .15, q: .9, send: .5, pan });
+    hiss(brown, 'lowpass', 280, 1100, t + .04, 1, .6, { attack: .22, bus: drive, send: .3, pan });
+  },
+  crackle(t, pan = -.35) {
+    for (let i = 0, n = 1 + Math.floor(Math.random() * 3); i < n; i++) {
+      hiss(white, 'highpass', 3000, 3000, t + rand(0, .09), .018, rand(.025, .07), { pan });
+    }
+  },
+  win(t) {
+    [523.3, 659.3, 784, 1046.5].forEach((f, i) => {
+      tone('triangle', f, f, t + i * .13, .5, .13, { send: .4 });
+      tone('sine', f / 2, f / 2, t + i * .13, .4, .07);
+    });
+    for (const f of [523.3, 659.3, 784, 1046.5]) tone('triangle', f, f, t + .58, 1.3, .07, { send: .5, attack: .02 });
+  },
+  gull(t) {
+    const pan = rand(-.8, .8);
+    for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) {
+      const at = t + i * rand(.28, .4), osc = audio.createOscillator(), peak = rand(.025, .045);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1350, at);
+      osc.frequency.exponentialRampToValueAtTime(2250, at + .07);
+      osc.frequency.exponentialRampToValueAtTime(1050, at + .3);
+      osc.connect(envelope(at, peak, .03, .28, { send: .6, pan }));
+      osc.start(at);
+      osc.stop(at + .36);
+    }
+  }
+};
+function enableAudio() {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context || muted) return;
+  if (!audio) buildAudio(new Context());
+  if (audio.state === 'suspended') audio.resume().catch(error => console.warn('Audio suspended:', error));
+}
+function sound(type, pan) {
+  if (!audio || muted || audio.state !== 'running') return;
+  const now = audio.currentTime;
+  if (gaps[type] && now - (lastPlayed[type] || -1) < gaps[type]) return;
+  lastPlayed[type] = now;
+  recipes[type](now + .005, pan);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!audio) return;
+  if (document.hidden) audio.suspend().catch(() => {});
+  else if (!muted) enableAudio();
+});
+
+const physics = new Physics(scene), level = new Level(scene, physics, sound);
+const cannon = new PlayerCannon(scene);
+// Slightly sunk into the sand and off-centre, angled toward the targets, so the carriage reads in 3D.
+cannon.group.position.set(1.05, -.01, 16.9);
+cannon.group.rotation.y = Math.atan2(1.05, 16.9) + .06;
+refitCannon(cannon);
+// cannon.js stays untouched: the refit only rearranges the PlayerCannon instance's scene graph.
+function refitCannon(gun) {
+  const { group, carriage, pivot, barrel } = gun;
+  const [tube, brassRing] = barrel.children, iron = tube.material, brass = brassRing.material;
+  const wood = carriage.children[1].material;
+  const part = (parent, geometry, material, x, y, z) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  // The turntable discs would cut through wheels that now stand along the axles.
+  group.children[0].visible = group.children[1].visible = false;
+  carriage.children[0].position.y = .3;
+  const wheels = carriage.children.filter(child => child.isGroup && child !== pivot);
+  for (const wheel of wheels) {
+    const side = Math.sign(wheel.position.x);
+    wheel.rotation.set(0, side * Math.PI / 2, 0);
+    const front = wheel.clone();
+    front.scale.setScalar(.86);
+    front.position.set(side * .82, .405, -.5);
+    carriage.add(front);
+  }
+  for (const [y, z] of [[.48, .58], [.405, -.5]]) {
+    part(carriage, new THREE.CylinderGeometry(.055, .055, 1.82, 12), iron, 0, y, z).rotation.z = Math.PI / 2;
+  }
+  // Barrel slides back on a mount so the trunnion pin sits about a quarter of the way from the breech.
+  const trunnion = .62, mount = new THREE.Group();
+  pivot.position.set(0, 1, -.04);
+  pivot.remove(barrel);
+  mount.position.set(0, -.04, trunnion);
+  mount.add(barrel);
+  pivot.add(mount);
+  for (const child of barrel.children) {
+    if (Math.abs(child.position.x) > .2) child.position.set(Math.sign(child.position.x) * (child.geometry.type === 'SphereGeometry' ? .4 : .37), 0, -trunnion);
+  }
+  const pin = part(pivot, new THREE.CylinderGeometry(.078, .078, 1.52, 16), iron, 0, 0, 0);
+  pin.rotation.z = Math.PI / 2;
+  for (const side of [-1, 1]) {
+    part(pivot, new THREE.CylinderGeometry(.12, .12, .07, 20), brass, side * .77, 0, 0).rotation.z = Math.PI / 2;
+    part(carriage, new THREE.BoxGeometry(.19, .3, .66), wood, side * .59, .87, -.04);
+    const strap = part(carriage, new THREE.TorusGeometry(.1, .028, 8, 18, Math.PI), iron, side * .59, 1, -.04);
+    strap.rotation.y = Math.PI / 2;
+    for (const z of [-.2, .12]) part(carriage, new THREE.CylinderGeometry(.035, .035, .05, 10), brass, side * .69, .92, z - .04).rotation.z = Math.PI / 2;
+  }
+  // Cascabel: domed breech, neck and knob behind the bore.
+  part(barrel, new THREE.SphereGeometry(.34, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), iron, 0, 0, 0).rotation.x = Math.PI / 2;
+  part(barrel, new THREE.CylinderGeometry(.07, .1, .2, 16), iron, 0, 0, .4).rotation.x = Math.PI / 2;
+  part(barrel, new THREE.SphereGeometry(.1, 16, 12), brass, 0, 0, .54);
+}
+const base = new THREE.Vector3(), collect = new THREE.Vector3();
+let started = false;
+const recordKey = n => 'pirate-island-best-' + n;
+const records = new Map();
+let number = 1, shots = 0, won = false, cooldown = 0, finished = 0, elapsed = 0;
+let pointer = null, px, py, quality = 1, frameTime = 0, frames = 0;
+function storage(write) {
+  try {
+    if (write) localStorage.setItem(recordKey(number), String(records.get(number)));
+    else if (!records.has(number)) records.set(number, Number(localStorage.getItem(recordKey(number))) || 0);
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    console.warn('Best scores are kept for this session only:', error);
+  }
+}
+function hud() {
+  const done = level.total - level.items.length;
+  $('level').textContent = String(number).padStart(2, '0');
+  $('shots').textContent = String(shots).padStart(2, '0');
+  $('best').textContent = records.get(number) || '—';
+  $('score').textContent = level.score(shots);
+  $('count').textContent = done + ' / ' + level.total;
+  $('progress').style.width = 100 * done / level.total + '%';
+  if (level.treasure && Number($('loot').textContent) !== level.treasure) {
+    $('loot').animate([{transform:'scale(1.34)'},{transform:'scale(1)'}], {duration:310});
+  }
+  $('loot').textContent = level.treasure;
+}
+function reset() {
+  pointer = null;
+  shots = cooldown = finished = 0;
+  won = false;
+  level.reset(number);
+  cannon.yaw = cannon.recoil = 0;
+  cannon.pitch = .018;
+  cannon.update(0);
+  storage(false);
+  $('win').hidden = true;
+  $('fire').disabled = false;
+  $('hint').style.opacity = number === 1 ? 1 : 0;
+  hud();
+}
+function victory() {
+  won = true;
+  const score = level.score(shots), record = score > (records.get(number) || 0);
+  if (record) {
+    records.set(number, score);
+    storage(true);
+  }
+  $('result').textContent = record ? 'New best score!' : 'Level ' + number;
+  $('summary').textContent = `${score} points · ${shots} ${shots === 1 ? 'shot' : 'shots'} · ${level.treasure} coins · ${level.barrels} TNT` +
+    (level.shipSunk ? ' · ship sunk!' : '');
+  $('win').hidden = false;
+  $('next').focus({ preventScroll:true });
+  sound('win');
+  hud();
+}
+function fire() {
+  if (!started || won || cooldown > 0 || level.isCleared()) return;
+  enableAudio();
+  cannon.update(0);
+  cannon.fire(physics);
+  const bore = new THREE.Vector3(0, 0, -1).transformDirection(cannon.barrel.matrixWorld);
+  level.effects.muzzle(cannon.barrel.localToWorld(cannon.muzzle.clone()), bore);
+  sound('fire');
+  shots++;
+  cooldown = .54;
+  $('fire').disabled = true;
+  $('hint').style.opacity = 0;
+  hud();
+}
+function startGame() {
+  if (started) return;
+  started = true;
+  document.body.classList.remove('intro');
+  $('start-screen').hidden = true;
+  enableAudio();
+  $('fire').focus({ preventScroll:true });
+}
+$('play').addEventListener('click', startGame);
+// A fast tap immediately after a drag may not generate a synthetic click.
+$('fire').addEventListener('pointerup', event => {
+  if (event.pointerType !== 'touch') return;
+  const rect = $('fire').getBoundingClientRect();
+  if (event.clientX >= rect.left && event.clientX <= rect.right &&
+      event.clientY >= rect.top && event.clientY <= rect.bottom) fire();
+});
+$('fire').onclick = event => {
+  if (event.pointerType !== 'touch') fire();
+};
+$('reset').onclick = $('again').onclick = reset;
+$('next').onclick = () => { number++; reset(); };
+$('mute').onclick = () => {
+  muted = !muted;
+  $('mute').setAttribute('aria-pressed', String(muted));
+  $('mute').setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+  if (audio) master.gain.setTargetAtTime(muted ? 0 : .85, audio.currentTime, .04);
+  if (!muted) enableAudio();
+};
+canvas.addEventListener('pointerdown', e => {
+  if (!started || pointer !== null || won || e.button !== 0) return;
+  pointer = e.pointerId;
+  px = e.clientX;
+  py = e.clientY;
+  canvas.setPointerCapture(pointer);
+});
+canvas.addEventListener('pointermove', e => {
+  if (pointer !== e.pointerId) return;
+  const sensitivity = 1.65 * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
+  cannon.aim((px - e.clientX) * sensitivity, (py - e.clientY) * sensitivity);
+  px = e.clientX;
+  py = e.clientY;
+  $('hint').style.opacity = 0;
+});
+for (const name of ['pointerup','pointercancel','lostpointercapture']) {
+  canvas.addEventListener(name, e => { if (pointer === e.pointerId) pointer = null; });
+}
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => {
+  if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === 'Space' && started && !won) { e.preventDefault(); fire(); }
+  if (e.code === 'KeyR' && started) reset();
+});
+
+const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(.043, 7, 5),
+  new THREE.MeshBasicMaterial({ color:0xfff2ae, transparent:true, opacity:.87, toneMapped:false }), 36);
+dots.frustumCulled = false;
+scene.add(dots);
+const dotMatrix = new THREE.Matrix4(), end = new THREE.Vector3(), direction = new THREE.Vector3();
+const sample = new CANNON.Vec3();
+function sight() {
+  dots.visible = !level.isCleared() && cooldown < .37;
+  $('reticle').hidden = !dots.visible;
+  if (!dots.visible) return;
+  const start = cannon.barrel.localToWorld(cannon.muzzle.clone());
+  direction.set(0, 0, -1).transformDirection(cannon.barrel.matrixWorld);
+  start.addScaledVector(direction, .3);
+  direction.multiplyScalar(19);
+  direction.y += 1.2;
+  physics.launchVelocity(direction);
+  dots.count = 0;
+  let hit = false;
+  for (let i = 1; i <= 144; i++) {
+    const t = i * physics.shotStep;
+    end.copy(start).addScaledVector(direction, t);
+    end.y += physics.world.gravity.y * .5 * t * (t + physics.shotStep);
+    if (end.z < 6 && physics.touchesTarget(sample.copy(end))) {
+      hit = true;
+      break;
+    }
+    if (end.z < -4.4 || end.y < physics.radius) break;
+    if (i % 4 === 0) dots.setMatrixAt(dots.count++, dotMatrix.makeTranslation(end.x, end.y, end.z));
+  }
+  dots.instanceMatrix.needsUpdate = true;
+  end.project(camera);
+  $('reticle').classList.toggle('off', !hit);
+  $('reticle').style.transform = `translate(${(end.x+1)*innerWidth/2-12.5}px,${(1-end.y)*innerHeight/2-12.5}px)`;
+}
+function resize() {
+  const aspect = innerWidth / innerHeight;
+  camera.aspect = aspect;
+  camera.fov = Math.max(43, 360 / Math.PI * Math.atan(.293 / aspect));
+  const slope = Math.tan(camera.fov * Math.PI / 360);
+  base.set(.82 * THREE.MathUtils.smoothstep(aspect, .61, 1.4), 4.37 * slope / .394, 25.5);
+  camera.position.copy(base);
+  camera.rotation.set(-Math.atan(slope * .49), Math.atan(base.x / base.z), 0, 'YXZ');
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  level.beach.resize(aspect);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, Math.sqrt(2500000 / (innerWidth * innerHeight))) * quality);
+  renderer.setSize(innerWidth, innerHeight);
+  level.effects.focal.value = canvas.height / (2 * slope);
+  const rect = $('loot').getBoundingClientRect();
+  collect.set((rect.left + rect.width / 2) * 2 / innerWidth - 1, 1 - (rect.top + rect.height / 2) * 2 / innerHeight, .98).unproject(camera);
+}
+addEventListener('resize', resize);
+const clock = new THREE.Clock();
+function loop() {
+  const delta = clock.getDelta(), dt = Math.min(delta, .1);
+  elapsed += dt;
+  if (started) {
+    const before = level.items.length;
+    physics.step(dt, level);
+    if (before !== level.items.length || level.changed) {
+      level.changed = false;
+      hud();
+    }
+  }
+  if (audio && !muted && (gull -= dt) <= 0) {
+    gull = rand(9, 22);
+    sound('gull');
+  }
+  cannon.update(dt);
+  level.update(dt, elapsed, collect);
+  if (started) {
+    cooldown = Math.max(0, cooldown - dt);
+    $('fire').disabled = cooldown > 0 || level.isCleared();
+    if (level.isCleared() && !won && (finished += dt) > 1.3) victory();
+  }
+  const shake = level.effects.shake;
+  camera.position.copy(base);
+  camera.position.x += Math.sin(elapsed * 107) * shake;
+  camera.position.y += Math.cos(elapsed * 83) * shake;
+  camera.updateMatrixWorld();
+  if (started) sight();
+  renderer.render(scene, camera);
+  if (delta < .5 && !document.hidden) {
+    frameTime += delta;
+    if (++frames === 90) {
+      const floor = Math.min(1, 540 / (Math.min(innerWidth, innerHeight) * devicePixelRatio));
+      const next = frameTime > 2.85 ? Math.max(.6, floor, quality - .2) :
+        frameTime < 1.63 ? Math.min(1, quality + .1) : quality;
+      if (next !== quality) { quality = next; resize(); }
+      renderer.shadowMap.autoUpdate = frameTime < 2.85;
+      frames = frameTime = 0;
+    }
+  }
+  if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = frames % 3 === 0;
+  requestAnimationFrame(loop);
+}
+reset();
+resize();
+$('play').focus({ preventScroll:true });
+loop();
+})();
+</script>
+</body>
+</html>
