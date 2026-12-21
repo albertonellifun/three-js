@@ -111,6 +111,9 @@ body.touch #title p{display:none}
 #timer button:hover{background:rgba(60,255,60,.5)}
 #timer.over button{display:block}
 #hint{width:max-content;max-width:min(92vw,560px);text-align:center;box-sizing:border-box}
+#meat{position:fixed;left:0;top:0;z-index:25;display:none;pointer-events:none;will-change:transform}
+#meat span{display:block;font-size:34px;line-height:1;filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));animation:meatPop 1s ease-out forwards}
+@keyframes meatPop{0%{transform:translateY(8px) scale(.4);opacity:0}15%{transform:translateY(0) scale(1.25);opacity:1}30%{transform:scale(1)}80%{opacity:1}100%{transform:translateY(-18px);opacity:0}}
 .privacy-link { text-decoration: none; font-weight: 700; }
 .disclaimer-title {
   cursor: pointer;
@@ -141,6 +144,7 @@ body.touch #title p{display:none}
 </div>
 <div id="timer" class="glass"><span id="tmr">05:00</span><button id="tmrBtn" title="Restart" aria-label="Restart">↻</button></div>
 <div id="hint"></div>
+<div id="meat"><span>🍗</span></div>
 <div id="joy" class="glass"><i></i></div>
 <div id="bHowl" class="act glass">Howl</div>
 <div id="bBite" class="act glass">Bite</div>
@@ -6251,7 +6255,7 @@ void main(){float d=length(gl_PointCoord-0.5);float a=1.0-smoothstep(0.18,0.5,d)
     st.eat=st.eatT=WK.eatMin+Math.random()*(WK.eatMax-WK.eatMin);st.biteT=-1;st.count++;
     wool(s.x,terrainH(s.x,s.z)+0.7,s.z);
     const left=sheep.remaining()+(boars?boars.remaining():0);
-    onCatch(st.count,left);
+    onCatch(st.count,left);showMeat('wolf');
     if(!game.free&&(st.count>=GOAL||left===0))game.finishing=true;
   }
 
@@ -6261,7 +6265,7 @@ void main(){float d=length(gl_PointCoord-0.5);float a=1.0-smoothstep(0.18,0.5,d)
     if(isBoar){if(!boars||s.dead)return;boars.kill(s);}else{if(s.dead)return;sheep.kill(s);}
     st.count++;wool(s.x,terrainH(s.x,s.z)+0.7,s.z);
     const left=sheep.remaining()+(boars?boars.remaining():0);
-    onCatch(st.count,left);
+    onCatch(st.count,left);showMeat('eagle');
     if(!game.free&&(st.count>=GOAL||left===0)){game.state='won';onWin(game.time,st.count);}
   }
 
@@ -7629,6 +7633,26 @@ function onCatch(n,left){
   hudCnt.textContent=n;
   showHint(wolf&&wolf.game.free?CATCH_MSG[(n-1)%CATCH_MSG.length]:n<GOAL?CATCH_MSG[(n-1)%CATCH_MSG.length]+' '+(GOAL-n)+' to go':'Tenth prey!',2200);
 }
+/* ---------- icona 🍗 per 1 s sopra chi ha mangiato (lupo o aquila) ---------- */
+const meatEl=document.getElementById('meat'),meatIn=meatEl.firstElementChild,_mv=new THREE.Vector3();
+let meatUntil=0,meatWho='wolf';
+function showMeat(who){
+  meatWho=who;meatUntil=performance.now()+1000;
+  meatIn.style.animation='none';void meatIn.offsetWidth;meatIn.style.animation='';   // riavvia l'animazione CSS
+  meatEl.style.display='block';
+}
+function updateMeat(){
+  if(!meatUntil)return;
+  if(performance.now()>=meatUntil){meatUntil=0;meatEl.style.display='none';return;}
+  if(meatWho==='eagle'){const e=Eagle.st;_mv.set(e.x,e.gy+e.alt+2.5,e.z);}
+  else{wolf.group.getWorldPosition(_mv);_mv.y+=2.4;}
+  camera.updateMatrixWorld();_mv.project(camera);
+  if(_mv.z>1){meatEl.style.display='none';return;}                                   // dietro la camera
+  meatEl.style.display='block';
+  const cv=renderer.domElement,x=(_mv.x*0.5+0.5)*cv.clientWidth,y=(-_mv.y*0.5+0.5)*cv.clientHeight;
+  meatEl.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
+}
+
 function onWin(time,n){
   winTxt.textContent='You ate '+n+' prey in '+fmtT(time)+(time>TIME_LIMIT?' (over 5 minutes).':'.');
   winEl.classList.add('show');
@@ -9166,7 +9190,7 @@ function frame(){
   requestAnimationFrame(frame);
   const dt=Math.min(clock.getDelta(),0.05);t+=dt;introT+=dt;U.uTime.value=t;
   const pc=playerCtl(),subject=camSubject(),cm=subject.mode;      // chi sta guidando il giocatore (lupo o l'animale su cui e' la camera)
-  if(wolf)wolf.update(dt,t);Eagle.update(dt,t,cm==='eagle'?pc:null);updateTimer();updateCamera(dt);updateMinimap();if(Swallows.mesh&&!Swallows.failed){try{Swallows.update(dt,t,camSubject().s,camera);}catch(e){Swallows.failed=true;console.warn('swallows',e);}}sky.position.copy(camera.position);updateTOD(dt);fpsTick();
+  if(wolf)wolf.update(dt,t);Eagle.update(dt,t,cm==='eagle'?pc:null);updateTimer();updateCamera(dt);updateMeat();updateMinimap();if(Swallows.mesh&&!Swallows.failed){try{Swallows.update(dt,t,camSubject().s,camera);}catch(e){Swallows.failed=true;console.warn('swallows',e);}}sky.position.copy(camera.position);updateTOD(dt);fpsTick();
   if(horse)horse.update(dt,t,{x:cur.x,z:cur.z},cm==='horse'?pc:null);
   if(dog&&wolf)dog.update(dt,t,wolf.state,cm==='dog'?pc:null);
   if(deer&&wolf)deer.update(dt,t,wolf.state,cm==='deer'?pc:null);
