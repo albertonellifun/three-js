@@ -86,8 +86,8 @@ body.intro header,body.intro footer,body.intro #hint,body.intro #reticle{visibil
   header{flex-direction:column;gap:10px}.stats{width:min(100%,380px)}.stat{flex:1;padding:0 5px}
   .brand b{font-size:clamp(14px,4.3vw,19px)}.brand svg{width:30px;height:30px}
   .controls{flex-direction:column;align-items:center;gap:6px}#fire{width:clamp(76px,22vw,94px)}
-  #mute,#reset,#privacy{position:fixed;top:9px;width:40px;height:40px}
-  #reset{right:var(--pad)}#mute{left:var(--pad)}#privacy{left:calc(var(--pad) + 46px)}.round svg{width:19px;height:19px}
+  #mute,#reset,#privacy,#time-skip{position:fixed;top:9px;width:40px;height:40px}
+  #reset{right:var(--pad)}#mute{left:var(--pad)}#privacy{left:calc(var(--pad) + 46px)}#time-skip{left:calc(var(--pad) + 92px)}.round svg{width:19px;height:19px}
   .mission{min-width:96px;padding:8px}
   #hint{display:none}
 }
@@ -120,6 +120,9 @@ body.intro header,body.intro footer,body.intro #hint,body.intro #reticle{visibil
 }
 @media(max-width:420px){.start-card h1{font-size:11vw}.start-subtitle{letter-spacing:.16em}.stats{max-width:100%}.stat{min-width:0}}
 @media(prefers-reduced-motion:reduce){.start-card{animation:none}#play{transition:none}}
+#hint {
+  display: none !important;
+}
 </style>
 </head>
 <body class="intro">
@@ -155,9 +158,10 @@ body.intro header,body.intro footer,body.intro #hint,body.intro #reticle{visibil
   </div>
   <div class="controls">
     <a id="privacy" class="round" href="https://albertonellifun.github.io/lab/privacy-policy-cannon.html" target="_blank" rel="noopener noreferrer" aria-label="Privacy policy" title="Privacy policy"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1a6 6 0 0 0-6 6v3H4.5A1.5 1.5 0 0 0 3 11.5v10A1.5 1.5 0 0 0 4.5 23h15a1.5 1.5 0 0 0 1.5-1.5v-10a1.5 1.5 0 0 0-1.5-1.5H18V7a6 6 0 0 0-6-6zm-3.5 6a3.5 3.5 0 0 1 7 0v3h-7zM12 14a2 2 0 0 1 1 3.73V20h-2v-2.27A2 2 0 0 1 12 14z"/></svg></a>
+    <button id="time-skip" class="round" aria-label="Real Time / 11:30" title="Toggle Real Time / 11:30">🕒</button>
     <button id="mute" class="round" aria-label="Mute sound" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 8h5l6-5v18l-6-5H2z"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
-    <button id="reset" class="round" aria-label="Restart (R)" title="Restart (R)">↻</button>
-    <button id="fire" class="fire" aria-label="Fire (Space)"><svg aria-hidden="true"><use href="#flame"/></svg>FIRE</button>
+    <button id="reset" class="round" aria-label="Restart" title="Restart">↻</button>
+    <button id="fire" class="fire" aria-label="Fire"><svg aria-hidden="true"><use href="#flame"/></svg>FIRE</button>
   </div>
 </footer>
 <div id="win" hidden role="dialog" aria-modal="true" aria-labelledby="title">
@@ -213,9 +217,13 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 $('game').appendChild(canvas);
 scene.fog = new THREE.FogExp2(0x97ddeb, .012);
-scene.add(new THREE.HemisphereLight(0xfff6f0, 0xe5a66c, .58));
+const hemisphere = new THREE.HemisphereLight(
+  0xfff6f0, 0xe5a66c, .58
+);
+scene.add(hemisphere);
 const sun = new THREE.DirectionalLight(0xffe7c9, 1.9);
 sun.position.set(12, 15, 11);
+//sun.position.set(5, 26, 9);
 sun.target.position.set(0, 0, 6);
 sun.castShadow = true;
 const shadowSize = Math.min(innerWidth, innerHeight) < 600 ? 1024 : 1536;
@@ -227,6 +235,65 @@ scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight(0xbdeaff, .74);
 rim.position.set(-6, 5, -9);
 scene.add(rim);
+const sunTarget = new THREE.Vector3(0, 0, 6);
+sun.target.position.copy(sunTarget);
+
+let lastSunSecond = -1;
+let forceEleven = false;
+const defaultFogColor = scene.fog.color.clone();
+const defaultHemiSky = hemisphere.color.clone();
+const defaultHemiGround = hemisphere.groundColor.clone();
+const defaultExposure = renderer.toneMappingExposure;
+
+function updateSunFromClock() {
+
+  const now = new Date();
+
+  // Aggiornamento una volta al secondo (o subito al toggle)
+  const second = Math.floor(now.getTime() / 1000);
+
+  if (!forceEleven && second === lastSunSecond) return;
+  lastSunSecond = second;
+
+  // Ora locale del dispositivo oppure 11:00 se attivato il toggle
+  const minutes = forceEleven
+    ? 11 * 60
+    : now.getHours() * 60 +
+      now.getMinutes() +
+      now.getSeconds() / 60;
+
+  // Alba alle 06:00, giro completo in 24 ore
+  const angle =
+    ((minutes - 360) / 1440) * Math.PI * 2;
+
+  const elevation = Math.sin(angle);
+  const daylight = THREE.MathUtils.clamp(elevation, 0, 1);
+
+  const radius = 28;
+
+  // Posizione del sole
+  sun.position.set(
+    sunTarget.x + Math.cos(angle) * radius,
+    sunTarget.y + elevation * radius,
+    sunTarget.z
+  );
+
+  // Intensità della luce solare
+  sun.intensity = 1.9 * daylight;
+
+  // Illuminazione ambientale
+  hemisphere.color.copy(defaultHemiSky);
+  hemisphere.groundColor.copy(defaultHemiGround);
+  hemisphere.intensity = 0.12 + 0.46 * daylight;
+
+  // Luce secondaria
+  rim.intensity = 0.08 + 0.66 * daylight;
+
+  // Ripristina nebbia ed esposizione originali
+  scene.fog.color.copy(defaultFogColor);
+  scene.background = null;
+  renderer.toneMappingExposure = defaultExposure;
+}
 
 // A small sky reflection map keeps the original iron and brass readable in shadow.
 const sky = document.createElement('canvas');
@@ -492,9 +559,32 @@ function refitCannon(gun) {
   // The turntable discs would cut through wheels that now stand along the axles.
   group.children[0].visible = group.children[1].visible = false;
   carriage.children[0].position.y = .3;
+  // Tow ring: brass plate and gold ring moved down onto the back face of the carriage bed.
+  const bed = carriage.children[0], bedBack = bed.position.z + bed.geometry.parameters.depth / 2;
+  for (const child of carriage.children) {
+    if (!child.isMesh || child.position.z < .9) continue;
+    if (child.geometry.type === 'TorusGeometry') {
+      child.position.set(0, bed.position.y - .02, bedBack + .13);
+      child.rotation.set(0, Math.PI / 2, 0);
+    } else child.position.set(0, bed.position.y, bedBack + .018);
+  }
   const wheels = carriage.children.filter(child => child.isGroup && child !== pivot);
+  // Iron tyre: flat riveted band shrunk onto the wooden wheel instead of the rubber torus.
+  const tyreShape = new THREE.Shape().absarc(0, 0, .49, 0, Math.PI * 2, false);
+  tyreShape.holes.push(new THREE.Path().absarc(0, 0, .385, 0, Math.PI * 2, true));
+  const tyreGeometry = new THREE.ExtrudeGeometry(tyreShape, { depth: .12, bevelEnabled: true, bevelThickness: .012, bevelSize: .01, bevelSegments: 2, curveSegments: 48 });
+  tyreGeometry.translate(0, 0, -.06);
+  const rivetGeometry = new THREE.SphereGeometry(.024, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   for (const wheel of wheels) {
     const side = Math.sign(wheel.position.x);
+    wheel.remove(wheel.children[0]);
+    part(wheel, tyreGeometry, iron, 0, 0, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i + .5) * Math.PI / 4;
+      for (const face of [-1, 1]) {
+        part(wheel, rivetGeometry, iron, Math.cos(a) * .44, Math.sin(a) * .44, face * .07).rotation.x = face * Math.PI / 2;
+      }
+    }
     wheel.rotation.set(0, side * Math.PI / 2, 0);
     const front = wheel.clone();
     front.scale.setScalar(.86);
@@ -527,6 +617,101 @@ function refitCannon(gun) {
   part(barrel, new THREE.SphereGeometry(.34, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), iron, 0, 0, 0).rotation.x = Math.PI / 2;
   part(barrel, new THREE.CylinderGeometry(.07, .1, .2, 16), iron, 0, 0, .4).rotation.x = Math.PI / 2;
   part(barrel, new THREE.SphereGeometry(.1, 16, 12), brass, 0, 0, .54);
+  ageCannonMaterials(group, carriage.children[0].material, wood, iron, [brass, barrel.children[2].material]);
+}
+// Procedural weathering injected into the standard PBR shader, driven by object-space position so
+// it needs no UVs: kind 0 = old wood (grain along GRAIN_AXIS), 1 = rusty cast iron, 2 = tarnished brass.
+const AGED_GLSL = `
+varying vec3 vAgedPos;
+float agedHash(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float agedNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(mix(agedHash(i), agedHash(i + vec3(1, 0, 0)), f.x), mix(agedHash(i + vec3(0, 1, 0)), agedHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(agedHash(i + vec3(0, 0, 1)), agedHash(i + vec3(1, 0, 1)), f.x), mix(agedHash(i + vec3(0, 1, 1)), agedHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float agedFbm(vec3 p) {
+  float sum = 0., amp = .5;
+  for (int i = 0; i < 4; i++) { sum += amp * agedNoise(p); p = p * 2.03 + 17.1; amp *= .5; }
+  return sum;
+}
+vec3 agedBump(vec3 pos, vec3 n, float h, float scale) {
+  vec3 sx = dFdx(pos), sy = dFdy(pos), r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1);
+  vec3 grad = sign(det) * (dFdx(h) * scale * r1 + dFdy(h) * scale * r2);
+  return normalize(abs(det) * n - grad);
+}`;
+const AGED_FRAGMENT = `
+#include <normal_fragment_maps>
+{
+#if AGED_KIND == 0
+  #if GRAIN_AXIS == 0
+  vec3 q = vAgedPos.yzx;
+  #elif GRAIN_AXIS == 1
+  vec3 q = vAgedPos.zxy;
+  #else
+  vec3 q = vAgedPos;
+  #endif
+  float warp = agedFbm(vec3(q.xy * 4., q.z * .8));
+  float grain = agedFbm(vec3(q.xy * 38., q.z * 2.2) + warp * 2.);
+  float rings = smoothstep(.35, .8, abs(sin((q.x * 20. + q.y * 9. + warp * 4.) * 3.1416)));
+  float crack = 1. - smoothstep(.0, .018, abs(agedNoise(vec3(q.xy * 14., q.z * 1.2)) - .5));
+  float lum = dot(diffuseColor.rgb, vec3(.299, .587, .114));
+  vec3 col = mix(diffuseColor.rgb, vec3(lum) * vec3(1.05, .97, .88), .15);
+  col *= (.85 + .3 * grain) * mix(1., .87, rings);
+  col = mix(col, col * .7, smoothstep(.5, .78, agedFbm(q * 1.7 + 3.)) * .4);
+  col = mix(col, vec3(lum * 1.2) * vec3(.95, .9, .82), smoothstep(.6, .85, agedFbm(q * 3. + 9.)) * .15);
+  diffuseColor.rgb = col * (1. - crack * .45);
+  roughnessFactor = clamp(.6 + .15 * grain + crack * .1, 0., 1.);
+  normal = agedBump(-vViewPosition, normal, grain * .5 + rings * .2 - crack * .8, .009);
+#else
+  vec3 p = vAgedPos;
+  float mottle = agedFbm(p * 6.), fine = agedFbm(p * 18.);
+  float pits = smoothstep(.8, .95, agedNoise(p * 40.));
+  #if AGED_KIND == 1
+  float rust = smoothstep(.6, .8, agedFbm(p * 3. + 4.) + (fine - .5) * .25 - p.y * .08);
+  vec3 col = diffuseColor.rgb * (.65 + .6 * mottle) * (1. - pits * .35);
+  diffuseColor.rgb = mix(col, mix(vec3(.05, .022, .01), vec3(.14, .06, .025), fine), rust * .7);
+  metalnessFactor = mix(metalnessFactor * .85, .08, rust);
+  roughnessFactor = clamp(mix(.5 + .25 * mottle, .92, rust) + pits * .2, 0., 1.);
+  normal = agedBump(-vViewPosition, normal, mottle * .6 + rust * .4, .003);
+  #else
+  float patina = smoothstep(.55, .8, agedFbm(p * 3. + 7.));
+  vec3 col = diffuseColor.rgb * (.5 + .4 * mottle) * (1. - pits * .3);
+  diffuseColor.rgb = mix(col, vec3(.09, .17, .12), patina * .6);
+  metalnessFactor = mix(metalnessFactor, .2, patina);
+  roughnessFactor = clamp(.42 + .3 * mottle + patina * .3, 0., 1.);
+  normal = agedBump(-vViewPosition, normal, mottle * .5, .003);
+  #endif
+#endif
+}`;
+function agedMaterial(material, kind, axis = 2) {
+  material.defines = { ...material.defines, AGED_KIND: kind, GRAIN_AXIS: axis };
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAgedPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAgedPos = transformed;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + AGED_GLSL)
+      .replace('#include <normal_fragment_maps>', AGED_FRAGMENT);
+  };
+  material.needsUpdate = true;
+  return material;
+}
+function ageCannonMaterials(root, walnut, warmWood, iron, brasses) {
+  agedMaterial(iron, 1);
+  for (const brass of brasses) agedMaterial(brass, 2);
+  // Wood pieces share materials but need grain along their own longest side, so one clone per axis.
+  const woods = new Map(), size = new THREE.Vector3();
+  root.traverse(mesh => {
+    if (!mesh.isMesh || (mesh.material !== walnut && mesh.material !== warmWood)) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    mesh.geometry.boundingBox.getSize(size);
+    const axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+    const key = mesh.material.uuid + axis;
+    if (!woods.has(key)) woods.set(key, agedMaterial(mesh.material.clone(), 0, axis));
+    mesh.material = woods.get(key);
+  });
 }
 const base = new THREE.Vector3(), collect = new THREE.Vector3();
 let started = false;
@@ -627,6 +812,14 @@ $('mute').onclick = () => {
   if (audio) master.gain.setTargetAtTime(muted ? 0 : .85, audio.currentTime, .04);
   if (!muted) enableAudio();
 };
+$('time-skip').onclick = () => {
+  forceEleven = !forceEleven;
+  $('time-skip').setAttribute('aria-pressed', String(forceEleven));
+  $('time-skip').title = forceEleven ? 'Real Time' : '11:30';
+  lastSunSecond = -1;
+  updateSunFromClock();
+  renderer.shadowMap.needsUpdate = true;
+};
 canvas.addEventListener('pointerdown', e => {
   if (!started || pointer !== null || won || e.button !== 0) return;
   pointer = e.pointerId;
@@ -636,7 +829,7 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointermove', e => {
   if (pointer !== e.pointerId) return;
-  const sensitivity = 1.65 * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
+  const sensitivity = 2.15 * Math.tan(camera.fov * Math.PI / 360) / innerHeight;
   cannon.aim((px - e.clientX) * sensitivity, (py - e.clientY) * sensitivity);
   px = e.clientX;
   py = e.clientY;
@@ -713,6 +906,9 @@ function loop() {
     physics.step(dt, level);
     if (before !== level.items.length || level.changed) {
       level.changed = false;
+      // A destroyed target may have cast a shadow in the cached shadow map.
+      // Force one refresh even when the performance fallback disabled autoUpdate.
+      renderer.shadowMap.needsUpdate = true;
       hud();
     }
   }
@@ -733,6 +929,7 @@ function loop() {
   camera.position.y += Math.cos(elapsed * 83) * shake;
   camera.updateMatrixWorld();
   if (started) sight();
+  updateSunFromClock();
   renderer.render(scene, camera);
   if (delta < .5 && !document.hidden) {
     frameTime += delta;

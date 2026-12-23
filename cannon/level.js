@@ -779,6 +779,8 @@ const layouts = [
   [['ogot','oog','ogoor','og','ogoor','oog','ogot'], ['og','t','ogr','ogt','og','t','og']]
 ];
 const SHIP_HITS = 5;
+// After this many hits the ship returns fire: scripted arcs (not Cannon bodies) so chests are never hit.
+const SHIP_RETURN_FIRE = 2, SHIP_RELOAD = [2.6, 4.2];
 // A palm hit by a cannonball either shatters or catches fire, then burns down after PALM_BURN seconds.
 const PALM_FIRE_CHANCE = .5, PALM_BURN = 7;
 
@@ -819,8 +821,12 @@ class Level {
     const grain = woodGrain();
     this.beach = beach(scene, grain);
     this.ship = this.beach.ship;
-    Object.assign(this.ship, { hits: 0, sinking: -1, fires: [], foam: 0 });
+    Object.assign(this.ship, { hits: 0, sinking: -1, fires: [], foam: 0, reload: 0 });
     this.palms = this.beach.palms;
+    this.scene = scene;
+    this.enemyBall = new THREE.Mesh(new THREE.SphereGeometry(.19, 16, 12), paint(0x1d1f22, .45, .6));
+    this.enemyBall.castShadow = true;
+    this.enemyShots = [];
     this.effects = new Effects(scene, physics, grain);
     this.models = { oak: chest('oak', grain), gold: chest('gold', grain), rare: chest('rare', grain), tnt: barrel(grain) };
     this.items = physics.items;
@@ -853,11 +859,14 @@ class Level {
     this.treasure = this.barrels = this.chests = this.palmsDown = 0;
     this.shipSunk = false;
     const s = this.ship;
-    Object.assign(s, { hits: 0, sinking: -1, depth: 0, pitch: 0, roll: 0, fires: [], foam: 0 });
+    Object.assign(s, { hits: 0, sinking: -1, depth: 0, pitch: 0, roll: 0, fires: [], foam: 0, reload: 0 });
+    for (const shot of this.enemyShots) this.scene.remove(shot.mesh);
+    this.enemyShots.length = 0;
     s.hull.visible = true;
     for (const m of s.materials) m.color.setScalar(1);
     for (const p of this.palms) {
       p.alive = p.trunk.visible = true;
+      p.byShip = false;
       p.burning = -1;
       p.fires.length = 0;
       p.crown.scale.set(1, 1, 1);
@@ -893,6 +902,7 @@ class Level {
       for (const palm of this.palms) {
         if (!palm.alive || shot.palm === palm || Math.abs(p.x - palm.x) > 4 || Math.abs(p.z - palm.z) > 4 || !this.touchesPalm(palm, p)) continue;
         const point = vector(p.x, p.y, p.z);
+        palm.byShip = false;
         if (palm.burning < 0 && Math.random() < PALM_FIRE_CHANCE) {
           // The ball glances off the trunk: it keeps flying but cannot hit this palm again.
           shot.palm = palm;
@@ -928,7 +938,8 @@ class Level {
     palm.alive = palm.trunk.visible = false;
     palm.burning = -1;
     palm.fires.length = 0;
-    this.palmsDown++;
+    // Palms felled by the ship's guns earn the player nothing.
+    if (!palm.byShip) this.palmsDown++;
     this.changed = true;
     const fx = this.effects, { log, frond, nut } = charred ? fx.burntParts : fx.palmParts, m = palm.trunk.matrixWorld;
     const up = vector(0, 1, 0), count = Math.max(4, Math.round(palm.height / .88));
@@ -1029,6 +1040,8 @@ class Level {
     else if (s.fires.length < 7) s.fires.push({ local, at: vector(), strength: 1, seed: {} });
     for (const m of s.materials) m.color.setScalar(Math.max(.36, 1 - .12 * s.hits));
     this.sound('shipHit');
+    // First return volley comes quickly once the crew is provoked.
+    if (s.hits === SHIP_RETURN_FIRE) s.reload = 1.2;
     if (s.hits < SHIP_HITS) return;
     s.sinking = 0;
     this.shipSunk = true;
@@ -1066,6 +1079,65 @@ class Level {
       glow.add(p);
       this.shipFlames++;
     }
+    if (s.sinking < 0 && s.hull.visible && s.hits >= SHIP_RETURN_FIRE && (s.reload -= dt) <= 0) {
+      s.reload = random(...SHIP_RELOAD);
+      this.shipFire();
+    }
+    this.updateEnemyShots(dt);
+  }
+
+  // Broadside shot from a gun port toward a palm or the sand in front of the player's cannon.
+  shipFire() {
+    const s = this.ship, fx = this.effects;
+    const muzzle = s.hull.localToWorld(vector(Math.round(random(-4, 4)), 1.04, 2.1));
+    const palms = this.palms.filter(p => p.alive);
+    let palm = null, target;
+    if (palms.length && Math.random() < .6) {
+      palm = palms[Math.floor(Math.random() * palms.length)];
+      target = palm.trunk.localToWorld(palm.curve(random(.25, .75)));
+    } else {
+      const a = random(PI * 1.1, PI * 1.9), r = random(2, 3.8);
+      target = vector(1.05 + Math.cos(a) * r, .05, 16.9 + Math.sin(a) * r);
+    }
+    const dist = muzzle.distanceTo(target), out = target.clone().sub(muzzle).setY(0).normalize();
+    const shot = { mesh: this.enemyBall.clone(), from: muzzle, to: target, palm, t: 0, time: 1.5 + dist / 28, arc: 3 + dist * .14 };
+    shot.mesh.position.copy(muzzle);
+    this.scene.add(shot.mesh);
+    this.enemyShots.push(shot);
+    fx.burst(muzzle, 8, [1,.62,.16], .7, 1.4, .2, 0, out.clone().multiplyScalar(6));
+    fx.burst(muzzle, 14, [.9,.88,.84], 1.6, .5, 2, -.3, out.clone().multiplyScalar(2.5), .8);
+    this.sound('fire');
+  }
+
+  updateEnemyShots(dt) {
+    const fx = this.effects;
+    for (let i = this.enemyShots.length - 1; i >= 0; i--) {
+      const shot = this.enemyShots[i], u = Math.min(1, (shot.t += dt) / shot.time), p = shot.mesh.position;
+      p.lerpVectors(shot.from, shot.to, u).y += shot.arc * 4 * u * (1 - u);
+      fx.burst(p, 1, [.85,.83,.8], .35, .15, .6, -.2, null, .5);
+      if (u < 1) continue;
+      this.scene.remove(shot.mesh);
+      this.enemyShots.splice(i, 1);
+      this.enemyImpact(shot);
+    }
+  }
+
+  enemyImpact(shot) {
+    const fx = this.effects, palm = shot.palm, p = shot.to.clone();
+    if (palm && palm.alive) {
+      palm.byShip = true;
+      if (palm.burning < 0 && Math.random() < PALM_FIRE_CHANCE) return this.ignitePalm(palm, p);
+      const push = shot.to.clone().sub(shot.from).setY(0).setLength(18);
+      return this.breakPalm(palm, p, push, palm.burning > PALM_BURN * .3);
+    }
+    p.y = .05;
+    fx.burst(p, 34, [.95,.86,.68], .16, 5, 1, 9);
+    fx.burst(p, 14, [.93,.84,.66], 1.6, 1.3, 1.5, .3, null, .65);
+    fx.burst(p, 8, [1,.6,.15], .6, 1.8, .2, 0);
+    fx.light.position.copy(p);
+    fx.light.intensity = Math.max(fx.light.intensity, 10);
+    fx.shake = Math.max(fx.shake, .09);
+    this.sound('shipHit');
   }
 
   // One shared point light follows the bigger blaze (ship or palms); crackles are panned toward it.
