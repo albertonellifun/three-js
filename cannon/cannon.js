@@ -35,7 +35,7 @@ class PlayerCannon{
   add(carriage,new THREE.CylinderGeometry(.2,.2,.035,32),brass,[0,.67,.91],[Math.PI/2,0,0]);add(carriage,new THREE.TorusGeometry(.14,.016,8,32),gold,[0,.67,.935],[Math.PI/2,0,0]);
   this.muzzle=new THREE.Vector3(0,0,-2.75);
  }
- aim(dx,dy){this.yaw=THREE.MathUtils.clamp(this.yaw+dx,-.58,.58);this.pitch=THREE.MathUtils.clamp(this.pitch+dy,-.13,.4)}
+ aim(dx,dy){this.yaw=THREE.MathUtils.clamp(this.yaw+dx,-1.78,1.78);this.pitch=THREE.MathUtils.clamp(this.pitch+dy,-.13,.4)}
  update(dt){this.recoil=Math.max(0,this.recoil-dt*2.6);this.carriage.rotation.y=this.yaw;this.pivot.rotation.x=this.pitch;this.barrel.position.z=-.1+this.recoil*.25}
  fire(physics){
   const origin=this.muzzle.clone();this.barrel.localToWorld(origin);const tip=this.muzzle.clone().add(new THREE.Vector3(0,0,-.25));this.barrel.localToWorld(tip);const dir=tip.sub(origin).normalize();
